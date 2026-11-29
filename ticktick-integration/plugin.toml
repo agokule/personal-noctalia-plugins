@@ -25,6 +25,12 @@ entry = "new_task.luau"
 prefix = "tt-new"
 glyph = "circle-plus"
 
+[[launcher_provider]]
+id = "ticktick-sync"
+entry = "sync.luau"
+prefix = "tt-sync"
+glyph = "reload"
+
 [[widget]]
 id = "ticktick-widget"
 entry = "widget.luau"
