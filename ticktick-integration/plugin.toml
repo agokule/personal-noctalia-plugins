@@ -35,3 +35,7 @@ glyph = "reload"
 id = "ticktick-widget"
 entry = "widget.luau"
 
+[[desktop_widget]]
+id = "ticktick-tasks"
+entry = "desktop_widget.luau"
+
