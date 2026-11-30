@@ -40,7 +40,6 @@ function update()
         key = task.id, justify = "space_between",
         align = "center", minWidth = 5000,
         onClick = function()
-          noctalia.notify('clicked!', task_id)
           api.complete_tasks({
             projectId = project_id,
             taskIds = { task_id }
