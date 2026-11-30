@@ -3,9 +3,7 @@ local state = require('./utils/state.luau')
 local api_types = require("./api/types.luau")
 local api = require('./api/requests.luau')
 local colors = require("./utils/color.luau")
-
-local glyph_finished_task = "square-check"
-local glyph_unfinished_task = "square"
+local glyphs = require("./ui/glyphs.luau")
 
 local completed = false
 local completed_time = 0
@@ -17,7 +15,7 @@ local task_to_show: api_types.Task?
 local function reset_from_comppleted()
   barWidget.setColor("on_surface")
   barWidget.setGlyphColor("on_surface")
-  barWidget.setGlyph(glyph_unfinished_task)
+  barWidget.setGlyph(glyphs.unfinished_task)
 end
 
 function update()
@@ -30,14 +28,14 @@ function update()
   end
 
   if task_to_show == nil then
-    barWidget.setGlyph(glyph_finished_task)
+    barWidget.setGlyph(glyphs.finished_task)
     barWidget.setText("No pending tasks!")
     return
   end
 
   if not completed then
     noctalia.setUpdateInterval(1000)
-    barWidget.setGlyph(glyph_unfinished_task)
+    barWidget.setGlyph(glyphs.unfinished_task)
     barWidget.setText(task_to_show.title)
     return
   end
