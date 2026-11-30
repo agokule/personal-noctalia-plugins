@@ -15,7 +15,7 @@ function update()
       },
       {
         ui.label({
-          text = "Ticktick Tasks", fontWeight = "bold", flexGrow = 1,
+          text = "Tasks (Today)", fontWeight = "bold", flexGrow = 1,
           textAlign = "start", fontSize = 240,
         }),
         ui.button({
@@ -62,5 +62,5 @@ function update()
     ))
   end
 
-  desktopWidget.render(ui.column({}, task_rows))
+  desktopWidget.render(ui.column( { minHeight = 3000 }, task_rows))
 end
