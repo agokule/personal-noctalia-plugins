@@ -79,7 +79,7 @@ function onClick()
   else
     completed_time = noctalia.nowMs()
     completed = true
-    barWidget.setGlyph(glyph_finished_task)
+    barWidget.setGlyph(glyphs.finished_task)
     noctalia.setUpdateInterval(5)
   end
 end
