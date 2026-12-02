@@ -21,7 +21,8 @@ function update()
         ui.button({
           glyph = "plus",
           flexGrow = 0,
-          width = 20,
+          width = 500,
+          height = 500,
           glyphSize = 300,
           variant = "secondary",
           onClick = function()
