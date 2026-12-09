@@ -1,0 +1,54 @@
+{
+  "title": "Study plan",
+  "settings": {
+    "script": {
+      "label": "Planner script",
+      "description": "school_mail_events.py, which plans the study blocks. The plugin runs it with --plan."
+    },
+    "plan_file": {
+      "label": "Plan file",
+      "description": "Where the planner saves the plan (study-plan.json in its state folder)."
+    }
+  },
+  "notify": {
+    "done": "Study plan updated",
+    "failed": "Study planner failed",
+    "open": "Open plan"
+  },
+  "status": {
+    "busy": "The planner is already working on a change.",
+    "not_synced": "Noctalia hasn't synced your calendars yet. Try again in a moment.",
+    "no_start": "Couldn't start the planner script.",
+    "timeout": "The planner didn't finish within 20 minutes.",
+    "unknown_error": "The planner stopped without saying why.",
+    "running": "Planning… {elapsed}",
+    "waiting_text": "“{text}”"
+  },
+  "panel": {
+    "updated": "Updated {when}",
+    "never": "No plan yet. Press Replan, or wait for the daily email check.",
+    "nothing": "Nothing planned. Enjoy the free time.",
+    "warnings": "Heads up",
+    "memory": "What the planner remembers",
+    "overrides": "Changed days",
+    "placeholder": "Tell the planner what changed, e.g. “I didn't get to the chem homework” or “I have practice Thursday 5–7”",
+    "send": "Send",
+    "replan": "Replan",
+    "close": "Close",
+    "due": "due {due}",
+    "last_request": "You said: “{text}”",
+    "now": "Now",
+    "next": "Next",
+    "left": "{left} left",
+    "starts": "Starts in {start}"
+  },
+  "launcher": {
+    "ask": "Ask the planner: {text}",
+    "ask_sub": "Changes your study plan. The result comes as a notification.",
+    "open": "Open the study plan",
+    "replan": "Replan now",
+    "replan_sub": "Plans again with your calendars as they are now",
+    "busy": "The planner is working…",
+    "hint": "Type what changed to ask for a new plan"
+  }
+}

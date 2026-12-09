@@ -1,0 +1,362 @@
+--!nonstrict
+-- The study plan: the coming week's blocks by day, what the planner said last,
+-- and a box to tell it what changed. The service runs the planner; this panel
+-- only renders its state and sends it commands.
+
+local shared = require("./shared.luau")
+
+local DAYS_SHOWN = 7
+
+local isOpen = false
+local draft = ""
+local inputRev = 0 -- a new input key clears the box after sending
+local closeButton = true
+
+local function tr(key, subst)
+  return noctalia.tr(key, subst)
+end
+
+local render
+
+local function send(text: string)
+  text = noctalia.string.trim(text or "")
+  local status = noctalia.state.get(shared.KEY_STATUS) or {}
+  if status.running then
+    return
+  end
+  shared.replan(text, false)
+  draft = ""
+  inputRev += 1
+end
+
+-- ── pieces ──────────────────────────────────────────────────────────────────
+
+local function smallLabel(text: string, color: string?, key: string?)
+  return ui.label({ key = key, text = text, fontSize = 11, color = color or "on_surface_variant", maxLines = 6 })
+end
+
+local function sectionTitle(text: string)
+  return ui.label({ text = text, fontSize = 12, fontWeight = "semibold", color = "on_surface_variant" })
+end
+
+local function blockRow(block, now: number)
+  local current = block.start_ms <= now
+  local tip = {}
+  if type(block.notes) == "string" and block.notes ~= "" then
+    table.insert(tip, block.notes)
+  end
+  if type(block.task_title) == "string" and block.task_title ~= "" then
+    table.insert(tip, `For: {block.task_title}` .. (block.due ~= "" and ` (due {block.due})` or ""))
+  end
+  local sub = block.due ~= "" and tr("panel.due", { due = block.due }) or ""
+  return ui.row({
+    key = block.uid,
+    gap = 12,
+    align = "center",
+    paddingH = 10,
+    paddingV = 8,
+    radius = 10,
+    fill = current and "primary/0.18" or "surface_variant/0.5",
+    tooltip = #tip > 0 and table.concat(tip, "\n\n") or nil,
+  }, {
+    ui.label({
+      text = block.time,
+      fontSize = 12,
+      fontWeight = current and "semibold" or "normal",
+      color = current and "primary" or "on_surface_variant",
+      width = 86,
+    }),
+    ui.column({ flexGrow = 1, gap = 2 }, {
+      ui.label({ text = block.title, fontSize = 13, color = "on_surface", maxLines = 2 }),
+      smallLabel(sub, nil, nil),
+    }),
+  })
+end
+
+local function statusCard(plan, status)
+  if status.running then
+    local children = {
+      ui.row({ gap = 8, align = "center" }, {
+        ui.glyph({ name = "hourglass", size = 16, color = "primary" }),
+        ui.label({
+          text = tr("status.running", { elapsed = shared.elapsed(status.startedMs or noctalia.nowMs()) }),
+          fontSize = 13,
+          color = "primary",
+        }),
+      }),
+    }
+    if type(status.text) == "string" and status.text ~= "" then
+      table.insert(children, smallLabel(tr("status.waiting_text", { text = status.text }), nil, "running-text"))
+    end
+    return ui.column({ gap = 6, padding = 12, radius = 12, fill = "primary/0.1" }, children)
+  end
+
+  local last = type(plan) == "table" and plan.last_run or nil
+  if type(last) ~= "table" then
+    return nil
+  end
+  local children = {}
+  if type(last.request) == "string" and last.request ~= "" then
+    table.insert(children, smallLabel(tr("panel.last_request", { text = last.request }), nil, "last-request"))
+  end
+  if last.ok then
+    table.insert(children, ui.markdown({ key = "last-summary", text = last.summary or "" }))
+  else
+    table.insert(children, ui.label({ text = last.error or "", fontSize = 12, color = "error", maxLines = 8 }))
+  end
+  return ui.column({ gap = 6, padding = 12, radius = 12, fill = last.ok and "surface_variant/0.6" or "error/0.12" },
+    children)
+end
+
+-- What to do right now: the block in progress with a bar that drains as its
+-- time runs out, or else today's next block with a countdown to it.
+local function nowCard(plan, now: number)
+  local block = shared.upcomingBlocks(plan)[1]
+  if block == nil then
+    return nil
+  end
+  local current = block.start_ms <= now
+  if not current and block.date ~= shared.dayOf(now) then
+    return nil
+  end
+  local children = {
+    ui.row({ gap = 8, align = "center" }, {
+      ui.glyph({ name = current and "player-play" or "clock", size = 14, color = "primary" }),
+      ui.label({
+        text = tr(current and "panel.now" or "panel.next"),
+        fontSize = 11,
+        fontWeight = "semibold",
+        color = "primary",
+        flexGrow = 1,
+      }),
+      ui.label({ text = block.time, fontSize = 11, color = "on_surface_variant" }),
+    }),
+    ui.label({ text = block.title, fontSize = 15, fontWeight = "semibold", color = "on_surface", maxLines = 2 }),
+  }
+  if type(block.notes) == "string" and block.notes ~= "" then
+    table.insert(children, ui.label({ text = block.notes, fontSize = 12, color = "on_surface", maxLines = 4 }))
+  end
+  if current then
+    local total = math.max(1, block.end_ms - block.start_ms)
+    local left = math.max(0, block.end_ms - now)
+    table.insert(children, ui.progress({
+      key = "now-progress",
+      progress = left / total,
+      height = 6,
+      radius = 3,
+      fill = "primary",
+      track = "primary/0.2",
+    }))
+    table.insert(children, smallLabel(tr("panel.left", { left = shared.duration(left) }), "primary", "now-left"))
+  else
+    table.insert(children, smallLabel(tr("panel.starts", { start = shared.duration(block.start_ms - now) }), nil,
+      "next-in"))
+  end
+  return ui.column({
+    key = `now-{block.uid}`,
+    gap = 8,
+    padding = 14,
+    radius = 12,
+    fill = current and "primary/0.18" or "surface_variant/0.6",
+    border = current and "primary/0.6" or nil,
+    borderWidth = current and 1 or nil,
+  }, children)
+end
+
+local function daysList(plan, now: number)
+  local blocks = shared.upcomingBlocks(plan)
+  local lastDay = shared.dayOf(now + (DAYS_SHOWN - 1) * 86400000)
+  local out = {}
+  local currentDay = nil
+  for _, block in ipairs(blocks) do
+    if block.date > lastDay then
+      break
+    end
+    if block.date ~= currentDay then
+      currentDay = block.date
+      table.insert(out, ui.label({
+        key = `day-{block.date}`,
+        text = shared.dayLabel(block.date, block.day),
+        fontSize = 13,
+        fontWeight = "bold",
+        color = "on_surface",
+      }))
+    end
+    table.insert(out, blockRow(block, now))
+  end
+  if #out == 0 then
+    table.insert(out, smallLabel(type(plan) == "table" and tr("panel.nothing") or tr("panel.never"), nil, "empty"))
+  end
+  return out
+end
+
+local function extras(plan)
+  local out = {}
+  if type(plan) ~= "table" then
+    return out
+  end
+  if type(plan.warnings) == "table" and #plan.warnings > 0 then
+    table.insert(out, sectionTitle(tr("panel.warnings")))
+    for i, w in ipairs(plan.warnings) do
+      table.insert(out, smallLabel(`• {w}`, "error", `warn-{i}`))
+    end
+  end
+  local overrides = {}
+  if type(plan.overrides) == "table" then
+    for date, o in pairs(plan.overrides) do
+      if type(o) == "table" and date >= shared.dayOf(noctalia.nowMs()) then
+        table.insert(overrides, { date = date, o = o })
+      end
+    end
+  end
+  table.sort(overrides, function(a, b)
+    return a.date < b.date
+  end)
+  if #overrides > 0 then
+    table.insert(out, sectionTitle(tr("panel.overrides")))
+    for _, item in ipairs(overrides) do
+      local o = item.o
+      table.insert(out, smallLabel(`• {o.day or item.date}: {o.from}–{o["until"]}, {o.reason or ""}`, nil, `ovr-{item.date}`))
+    end
+  end
+  if type(plan.memory) == "table" and #plan.memory > 0 then
+    table.insert(out, sectionTitle(tr("panel.memory")))
+    for i, m in ipairs(plan.memory) do
+      table.insert(out, smallLabel(`• {m}`, nil, `mem-{i}`))
+    end
+  end
+  return out
+end
+
+-- ── render ──────────────────────────────────────────────────────────────────
+
+render = function()
+  if not isOpen then
+    return
+  end
+  local plan = noctalia.state.get(shared.KEY_PLAN)
+  local status = noctalia.state.get(shared.KEY_STATUS) or {}
+  local now = noctalia.nowMs()
+  local running = status.running == true
+
+  local updated = ""
+  if type(plan) == "table" and type(plan.updated) == "string" then
+    updated = tr("panel.updated", { when = (plan.updated:gsub("T", " ")) })
+  end
+  local header = {
+    ui.column({ flexGrow = 1, gap = 2 }, {
+      ui.label({ text = tr("title"), fontSize = 16, fontWeight = "bold", color = "on_surface" }),
+      smallLabel(updated, nil, "updated"),
+    }),
+    ui.button({
+      key = "replan",
+      glyph = "refresh",
+      variant = "ghost",
+      tooltip = tr("panel.replan"),
+      enabled = not running,
+      onClick = function()
+        send("")
+        render()
+      end,
+    }),
+  }
+  if closeButton then
+    table.insert(header, ui.button({
+      key = "close",
+      glyph = "close",
+      variant = "ghost",
+      tooltip = tr("panel.close"),
+      onClick = function()
+        panel.close()
+      end,
+    }))
+  end
+
+  local body = {}
+  local card = statusCard(plan, status)
+  if card then
+    table.insert(body, card)
+  end
+  for _, node in ipairs(daysList(plan, now)) do
+    table.insert(body, node)
+  end
+  local more = extras(plan)
+  if #more > 0 then
+    table.insert(body, ui.separator({ key = "extras-sep" }))
+    for _, node in ipairs(more) do
+      table.insert(body, node)
+    end
+  end
+
+  local top = { ui.row({ align = "center", gap = 8 }, header) }
+  local now_ = nowCard(plan, now)
+  if now_ then
+    table.insert(top, now_)
+  end
+  table.insert(top, ui.scroll({ key = "body", flexGrow = 1, gap = 8 }, body))
+
+  panel.render(ui.column({ flexGrow = 1, gap = 12, align = "stretch" }, {
+    ui.column({ key = "top", flexGrow = 1, gap = 12 }, top),
+    ui.input({
+      key = `ask-{inputRev}`,
+      multiline = true,
+      submitOnEnter = true,
+      height = 84,
+      placeholder = tr("panel.placeholder"),
+      enabled = not running,
+      onChange = function(value)
+        draft = value
+      end,
+      onSubmit = function(value)
+        if noctalia.string.trim(value) ~= "" then
+          send(value)
+          render()
+        end
+      end,
+    }),
+    ui.row({ gap = 8, justify = "end" }, {
+      ui.button({
+        key = "send",
+        text = tr("panel.send"),
+        glyph = "send",
+        variant = "primary",
+        enabled = not running,
+        onClick = function()
+          if noctalia.string.trim(draft) ~= "" then
+            send(draft)
+            render()
+          end
+        end,
+      }),
+    }),
+  }))
+end
+
+-- ── callbacks ───────────────────────────────────────────────────────────────
+
+noctalia.state.watch(shared.KEY_PLAN, function()
+  render()
+end)
+noctalia.state.watch(shared.KEY_STATUS, function()
+  render()
+end)
+
+function onOpen(context)
+  isOpen = true
+  closeButton = noctalia.getSetting("shell.show_close_buttons") ~= false
+  noctalia.state.set(shared.KEY_PANEL_OPEN, true)
+  panel.setWantsSecondTicks(true)
+  render()
+end
+
+function onClose()
+  isOpen = false
+  noctalia.state.set(shared.KEY_PANEL_OPEN, false)
+  panel.setWantsSecondTicks(false)
+end
+
+-- Once a second while open: the elapsed time while planning, and blocks
+-- moving from upcoming to current to gone.
+function update()
+  render()
+end

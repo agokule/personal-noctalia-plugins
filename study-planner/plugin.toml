@@ -1,0 +1,44 @@
+id = "agokule/study-planner"
+name = "Study Planner"
+version = "0.1.0"
+plugin_api = 56 # notification buttons; calendarEvents needs 37, argv runAsync 24, require 22
+author = "agokule"
+license = "MIT"
+dependencies = []
+tags = ["productivity"]
+icon = "calendar-time"
+description = "Shows the study blocks school_mail_events.py plans and lets you ask it to change them"
+
+[[setting]]
+key = "script"
+type = "string"
+label_key = "settings.script.label"
+description_key = "settings.script.description"
+default = "~/.config/scripts/school_mail_events.py"
+
+[[setting]]
+key = "plan_file"
+type = "string"
+label_key = "settings.plan_file.label"
+description_key = "settings.plan_file.description"
+default = "~/.local/state/school-mail-events/study-plan.json"
+
+[[service]]
+id = "service"
+entry = "service.luau"
+
+[[panel]]
+id = "panel"
+entry = "panel.luau"
+width = 460
+height = "fill"
+placement = "floating"
+position = "center_right"
+keyboard_focus = "on_demand"
+
+[[launcher_provider]]
+id = "launcher"
+entry = "launcher.luau"
+prefix = "study"
+glyph = "calendar-time"
+include_in_global_search = false
