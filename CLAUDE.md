@@ -11,6 +11,13 @@ to the plugin store, so the store's submission rules (see "Publishing" below) ar
 - `ticktick-integration/` (`agokule/ticktick-integration`) — the plugin under active development.
 - `umbriel-scratchpads/` (`agokule/umbriel-scratchpads`) — bar chips for Umbriel scratchpads, which Noctalia's taskbar
   deliberately leaves out.
+- `study-planner/` (`agokule/study-planner`) — the UI for the study planner in `~/.config/scripts/school_mail_events.py`
+  (`--plan`), which plans homework and test-prep blocks around noctalia's calendars. The service exports
+  `noctalia.calendarEvents()` to the script over IPC (`export-calendar <path>`), since only a plugin can read them, and
+  runs the script detached for each request (`runAsync` callbacks time out after 60 s, and a run takes about a minute).
+  It finds the result by `--request-id` in the plan file the script writes, or reads `last-run.log` if the process
+  ended without one. The panel and `/study` launcher send `{ action = "replan", text, notify, requestId }` on the
+  `command` state key.
 - `example/` — **not one of these plugins.** A copy of `noctalia/example` from the official-plugins repo, kept as
   read-only API documentation. Don't edit it, "fix" it, or copy its id or settings into a real plugin. It differs
   from upstream only cosmetically; upstream may have moved on, so check there for anything new.
@@ -22,7 +29,7 @@ to the plugin store, so the store's submission rules (see "Publishing" below) ar
   `.luaurc` (the same as upstream's) sets nonstrict mode and turns off `FunctionUnused`, which would otherwise
   flag every host callback.
 
-The running shell (`noctalia --version`) is v5.2.1, which supports plugin API levels up to 32.
+The running shell (`noctalia --version`) is v5.7.0, which supports plugin API levels up to 59.
 
 ## Where to look things up
 
