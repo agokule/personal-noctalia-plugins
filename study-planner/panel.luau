@@ -108,8 +108,8 @@ local function statusCard(plan, status)
     children)
 end
 
--- What to do right now: the block in progress with a bar that drains as its
--- time runs out, or else today's next block with a countdown to it.
+-- What to do right now: the block in progress with a bar that fills as it goes
+-- on, or else today's next block with a countdown to it.
 local function nowCard(plan, now: number)
   local block = shared.upcomingBlocks(plan)[1]
   if block == nil then
@@ -141,7 +141,7 @@ local function nowCard(plan, now: number)
     local left = math.max(0, block.end_ms - now)
     table.insert(children, ui.progress({
       key = "now-progress",
-      progress = left / total,
+      progress = math.clamp((now - block.start_ms) / total, 0, 1),
       height = 6,
       radius = 3,
       fill = "primary",
@@ -174,9 +174,10 @@ local function daysList(plan, now: number)
     end
     if block.date ~= currentDay then
       currentDay = block.date
+      local classDay = type(block.class_day) == "string" and block.class_day ~= "" and ` · {block.class_day}` or ""
       table.insert(out, ui.label({
         key = `day-{block.date}`,
-        text = shared.dayLabel(block.date, block.day),
+        text = shared.dayLabel(block.date, block.day) .. classDay,
         fontSize = 13,
         fontWeight = "bold",
         color = "on_surface",
@@ -217,6 +218,25 @@ local function extras(plan)
     for _, item in ipairs(overrides) do
       local o = item.o
       table.insert(out, smallLabel(`• {o.day or item.date}: {o.from}–{o["until"]}, {o.reason or ""}`, nil, `ovr-{item.date}`))
+    end
+  end
+  local ignored = {}
+  if type(plan.ignored) == "table" then
+    for key, x in pairs(plan.ignored) do
+      if type(x) == "table" then
+        table.insert(ignored, { key = key, x = x })
+      end
+    end
+  end
+  table.sort(ignored, function(a, b)
+    return (a.x["until"] or "") < (b.x["until"] or "")
+  end)
+  if #ignored > 0 then
+    table.insert(out, sectionTitle(tr("panel.ignored")))
+    for _, item in ipairs(ignored) do
+      local x = item.x
+      local reason = type(x.reason) == "string" and x.reason ~= "" and `: {x.reason}` or ""
+      table.insert(out, smallLabel(`• {x.title or ""} ({x.when or ""}){reason}`, nil, `ign-{item.key}`))
     end
   end
   if type(plan.memory) == "table" and #plan.memory > 0 then

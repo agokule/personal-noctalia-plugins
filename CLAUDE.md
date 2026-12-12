@@ -17,7 +17,8 @@ to the plugin store, so the store's submission rules (see "Publishing" below) ar
   runs the script detached for each request (`runAsync` callbacks time out after 60 s, and a run takes about a minute).
   It finds the result by `--request-id` in the plan file the script writes, or reads `last-run.log` if the process
   ended without one. The panel and `/study` launcher send `{ action = "replan", text, notify, requestId }` on the
-  `command` state key.
+  `command` state key. The panel shows the plan file as the script writes it, including each block's `class_day`
+  label and the `ignored` events map.
 - `example/` — **not one of these plugins.** A copy of `noctalia/example` from the official-plugins repo, kept as
   read-only API documentation. Don't edit it, "fix" it, or copy its id or settings into a real plugin. It differs
   from upstream only cosmetically; upstream may have moved on, so check there for anything new.

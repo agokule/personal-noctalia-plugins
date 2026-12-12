@@ -11,8 +11,10 @@ how you talk to the planner.
 
 - `service`: hands noctalia's calendar events to the script when it asks, runs the script when you ask for a
   change, and publishes the plan to the other entries.
-- `panel`: the week's blocks by day, the planner's last answer, its warnings and what it remembers, and a box
-  to tell it what changed. Open it with `noctalia msg panel-toggle agokule/study-planner:panel`.
+- `panel`: the week's blocks by day (with each day's cycle day and alternating class, such as "Day 3: Spanish"),
+  the block in progress with a bar that fills as it goes, the planner's last answer, its warnings, the events
+  you said don't apply to you and what it remembers, and a box to tell it what changed. Open it with
+  `noctalia msg panel-toggle agokule/study-planner:panel`.
 - `launcher`: `/study <what changed>` asks for a new plan and shows the result as a notification. `/study` on its
   own lists the next blocks and opens the panel.
 
@@ -22,8 +24,13 @@ Tell the planner what happened in plain words, in the panel or with `/study`: "I
 "I'm sick today", "I have practice Thursdays 5 to 7", "the essay is done". It moves the remaining work, keeps
 recurring things in mind for later plans, and says what it changed. A run takes about a minute.
 
+For an event that doesn't apply to you, say so ("I'm not going to the hackathon", "that quiz is for the other
+section"). The planner deletes the script's own school events from the calendar and ignores events on other
+calendars, then plans in their time. "I'm going after all" brings one back.
+
 The refresh button replans without a message. The daily email check also replans, but only when a deadline was
-added, moved or removed, or a block now overlaps something.
+added, moved or removed, a block now overlaps something, or ActivityWatch shows the work done on a task is off
+from the plan.
 
 From a shell:
 
