@@ -22,7 +22,8 @@
     "timeout": "The planner didn't finish within 20 minutes.",
     "unknown_error": "The planner stopped without saying why.",
     "running": "Planning… {elapsed}",
-    "waiting_text": "“{text}”"
+    "waiting_text": "“{text}”",
+    "files": "With {names}"
   },
   "panel": {
     "updated": "Updated {when}",
@@ -51,5 +52,22 @@
     "replan_sub": "Plans again with your calendars as they are now",
     "busy": "The planner is working…",
     "hint": "Type what changed to ask for a new plan"
+  },
+  "attach": {
+    "files": "Attach",
+    "files_tip": "Attach images, PDFs or documents",
+    "paste": "Paste image",
+    "paste_tip": "Attach the image or files in the clipboard",
+    "remove": "Remove",
+    "pasted": "Pasted image",
+    "picker_title": "Attach to the study planner",
+    "picker_filter": "Images, PDFs and documents",
+    "picker_all": "All files",
+    "nothing": "There's no image or file in the clipboard.",
+    "paste_failed": "Couldn't read the image from the clipboard.",
+    "missing": "{program} isn't installed.",
+    "unreadable": "Can't read {name}.",
+    "too_big": "{name} is over {mb} MB.",
+    "too_many": "At most {count} files can be attached."
   }
 }

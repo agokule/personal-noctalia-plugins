@@ -11,16 +11,56 @@ M.KEY_PLAN = "plan"
 M.KEY_STATUS = "status"
 M.KEY_COMMAND = "command"
 M.KEY_PANEL_OPEN = "panel_open"
+-- The message being written. A panel is destroyed when it loses focus, so it
+-- lives here instead: the text in "draft", which the panel updates as you type,
+-- and its attachments in "compose", which the service owns.
+--   compose = { rev, attachments = { { path, name, image, temp } }, note }
+-- `rev` changes when the service replaces the draft, so the panel makes a new
+-- input (an input only takes its text when it's created). `note` says why
+-- something couldn't be attached.
+M.KEY_DRAFT = "draft"
+M.KEY_COMPOSE = "compose"
+
+local function command(fields)
+  fields.requestId = `r{math.floor(noctalia.nowMs())}`
+  noctalia.state.set(M.KEY_COMMAND, fields)
+end
 
 -- Asks the service to replan. `text` is what to tell the planner ("" for a
 -- plain replan). With `notify`, the result is also shown as a notification.
 function M.replan(text: string, notify: boolean)
-  noctalia.state.set(M.KEY_COMMAND, {
-    action = "replan",
-    text = text,
-    notify = notify,
-    requestId = `r{math.floor(noctalia.nowMs())}`,
-  })
+  command({ action = "replan", text = text, notify = notify })
+end
+
+-- Sends the message being written, with its attachments.
+function M.send(text: string)
+  command({ action = "replan", text = text, notify = false, compose = true })
+end
+
+-- Opens the file picker. The panel closes meanwhile and comes back after.
+function M.pickFiles()
+  command({ action = "pick" })
+end
+
+-- Attaches the image or files in the clipboard. Ctrl+V can't do this: noctalia
+-- only pastes text with it, and catching it with capture_keys isn't reliable
+-- (5.8.0 misses presses after Ctrl is released before V, and text wouldn't be
+-- pasted anymore).
+function M.paste()
+  command({ action = "paste" })
+end
+
+function M.detach(path: string)
+  command({ action = "detach", path = path })
+end
+
+function M.clearNote()
+  command({ action = "clear-note" })
+end
+
+function M.compose()
+  local compose = noctalia.state.get(M.KEY_COMPOSE)
+  return type(compose) == "table" and compose or { rev = 0, attachments = {} }
 end
 
 -- "YYYY-MM-DD" of a moment, in local time.

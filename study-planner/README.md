@@ -28,6 +28,14 @@ For an event that doesn't apply to you, say so ("I'm not going to the hackathon"
 section"). The planner deletes the script's own school events from the calendar and ignores events on other
 calendars, then plans in their time. "I'm going after all" brings one back.
 
+Files can go with a message: a photo of the homework board, a screenshot of ManageBac, an assignment sheet. `Attach`
+opens a file picker (images, PDFs, `.docx` and text files, up to 8), and `Paste image` takes an image or copied files
+from the clipboard. Ctrl+V only pastes text: noctalia's text box has no image paste, and capturing the key in the
+manifest would lose key presses (as of 5.8.0). Pasted images are kept in the plugin's data folder until they're sent.
+
+The panel can be closed at any time, since it's destroyed as soon as it loses focus. The message and its files stay
+until they're sent, and come back if the planner fails. `Attach` closes the panel and reopens it after the picker.
+
 The refresh button replans without a message. The daily email check also replans, but only when a deadline was
 added, moved or removed, a block now overlaps something, or ActivityWatch shows the work done on a task is off
 from the plan.
@@ -45,11 +53,12 @@ as soon as it has read it, since noctalia keeps its own event cache encrypted.
 ## Settings
 
 - `script`: the planner script, default `~/.config/scripts/school_mail_events.py`. It's run as
-  `script --plan --calendar <copy> --request-id <id> [--request <text>]`, and its output goes to `last-run.log` in
-  the plugin's data folder.
+  `script --plan --calendar <copy> --request-id <id> [--request <text>] [--attach <file>]...`, and its output goes
+  to `last-run.log` in the plugin's data folder.
 - `plan_file`: the plan the script saves, default `~/.local/state/school-mail-events/study-plan.json`.
 
 ## Requirements
 
-The script and what it needs (`claude` logged in, python-requests). noctalia calendar accounts for the
+The script and what it needs (`claude` logged in, python-requests, and python-pillow for attached images). `zenity` and
+`wl-paste` for attachments. noctalia calendar accounts for the
 `school-study` vdir the blocks are written to.

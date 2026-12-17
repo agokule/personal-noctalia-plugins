@@ -1,10 +1,11 @@
 id = "agokule/study-planner"
 name = "Study Planner"
-version = "0.1.0"
+version = "0.2.0"
 plugin_api = 56 # notification buttons; calendarEvents needs 37, argv runAsync 24, require 22
 author = "agokule"
 license = "MIT"
-dependencies = []
+# zenity picks files, and wl-paste reads images from the clipboard
+dependencies = ["zenity", "wl-paste"]
 tags = ["productivity"]
 icon = "calendar-time"
 description = "Shows the study blocks school_mail_events.py plans and lets you ask it to change them"

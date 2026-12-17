@@ -8,8 +8,8 @@ local shared = require("./shared.luau")
 local DAYS_SHOWN = 7
 
 local isOpen = false
-local draft = ""
-local inputRev = 0 -- a new input key clears the box after sending
+local draft = "" -- kept in noctalia.state too, since the panel is destroyed whenever it loses focus
+local boxRev = nil -- which compose.rev `draft` is from
 local closeButton = true
 
 local function tr(key, subst)
@@ -18,15 +18,16 @@ end
 
 local render
 
-local function send(text: string)
-  text = noctalia.string.trim(text or "")
-  local status = noctalia.state.get(shared.KEY_STATUS) or {}
-  if status.running then
-    return
+local function isRunning(): boolean
+  return (noctalia.state.get(shared.KEY_STATUS) or {}).running == true
+end
+
+-- Sends the message. The service empties the box once the planner has started.
+local function send()
+  local text = noctalia.string.trim(draft)
+  if not isRunning() and (text ~= "" or #shared.compose().attachments > 0) then
+    shared.send(text)
   end
-  shared.replan(text, false)
-  draft = ""
-  inputRev += 1
 end
 
 -- ── pieces ──────────────────────────────────────────────────────────────────
@@ -73,6 +74,43 @@ local function blockRow(block, now: number)
   })
 end
 
+local function attachmentRow(a)
+  return ui.row({ key = `att-{a.path}`, gap = 10, align = "center", paddingH = 8, paddingV = 6, radius = 10,
+    fill = "surface_variant/0.5" }, {
+    a.image and ui.image({ path = a.path, width = 36, height = 36, radius = 6, fit = "cover" })
+      or ui.glyph({ name = "file-text", size = 22, color = "primary" }),
+    ui.label({ text = a.name, fontSize = 12, color = "on_surface", maxLines = 1, flexGrow = 1 }),
+    ui.button({
+      key = "remove",
+      glyph = "close",
+      variant = "ghost",
+      controlSize = "sm",
+      tooltip = tr("attach.remove"),
+      onClick = function()
+        shared.detach(a.path)
+      end,
+    }),
+  })
+end
+
+-- The message's attachments, and why the last one couldn't be added.
+local function attachmentsList(compose)
+  local rows = {}
+  for _, a in ipairs(compose.attachments) do
+    table.insert(rows, attachmentRow(a))
+  end
+  local out = {}
+  if #rows > 3 then
+    table.insert(out, ui.scroll({ key = "attachments", height = 156, gap = 6, stickToBottom = true }, rows))
+  elseif #rows > 0 then
+    table.insert(out, ui.column({ key = "attachments", gap = 6 }, rows))
+  end
+  if type(compose.note) == "string" and compose.note ~= "" then
+    table.insert(out, smallLabel(compose.note, "error", "attach-note"))
+  end
+  return out
+end
+
 local function statusCard(plan, status)
   if status.running then
     local children = {
@@ -87,6 +125,13 @@ local function statusCard(plan, status)
     }
     if type(status.text) == "string" and status.text ~= "" then
       table.insert(children, smallLabel(tr("status.waiting_text", { text = status.text }), nil, "running-text"))
+    end
+    if type(status.attachments) == "table" and #status.attachments > 0 then
+      local names = {}
+      for _, a in ipairs(status.attachments) do
+        table.insert(names, a.name)
+      end
+      table.insert(children, smallLabel(tr("status.files", { names = table.concat(names, ", ") }), nil, "running-files"))
     end
     return ui.column({ gap = 6, padding = 12, radius = 12, fill = "primary/0.1" }, children)
   end
@@ -275,7 +320,7 @@ render = function()
       tooltip = tr("panel.replan"),
       enabled = not running,
       onClick = function()
-        send("")
+        shared.replan("", false)
         render()
       end,
     }),
@@ -315,10 +360,20 @@ render = function()
   end
   table.insert(top, ui.scroll({ key = "body", flexGrow = 1, gap = 8 }, body))
 
-  panel.render(ui.column({ flexGrow = 1, gap = 12, align = "stretch" }, {
-    ui.column({ key = "top", flexGrow = 1, gap = 12 }, top),
+  local compose = shared.compose()
+  if compose.rev ~= boxRev then -- just opened, or the service replaced the text
+    boxRev = compose.rev
+    draft = noctalia.state.get(shared.KEY_DRAFT) or ""
+  end
+  local tree = { ui.column({ key = "top", flexGrow = 1, gap = 12 }, top) }
+  for _, node in ipairs(attachmentsList(compose)) do
+    table.insert(tree, node)
+  end
+  table.insert(tree,
     ui.input({
-      key = `ask-{inputRev}`,
+      key = `ask-{compose.rev}`,
+      value = draft,
+      focus = true,
       multiline = true,
       submitOnEnter = true,
       height = 84,
@@ -326,30 +381,52 @@ render = function()
       enabled = not running,
       onChange = function(value)
         draft = value
+        noctalia.state.set(shared.KEY_DRAFT, value)
       end,
       onSubmit = function(value)
-        if noctalia.string.trim(value) ~= "" then
-          send(value)
-          render()
-        end
+        draft = value
+        send()
       end,
-    }),
-    ui.row({ gap = 8, justify = "end" }, {
+    }))
+  table.insert(tree,
+    ui.row({ key = "actions", gap = 4, align = "center" }, {
+      ui.button({
+        key = "attach",
+        text = tr("attach.files"),
+        glyph = "paperclip",
+        variant = "ghost",
+        tooltip = tr("attach.files_tip"),
+        enabled = not running,
+        onClick = function()
+          shared.pickFiles()
+          -- The picker would be unusable behind the panel. The service reopens it afterwards.
+          if noctalia.commandExists("zenity") then
+            panel.close()
+          end
+        end,
+      }),
+      ui.button({
+        key = "paste",
+        text = tr("attach.paste"),
+        glyph = "clipboard-plus",
+        variant = "ghost",
+        tooltip = tr("attach.paste_tip"),
+        enabled = not running,
+        onClick = function()
+          shared.paste()
+        end,
+      }),
+      ui.spacer({ key = "space", flexGrow = 1 }),
       ui.button({
         key = "send",
         text = tr("panel.send"),
         glyph = "send",
         variant = "primary",
         enabled = not running,
-        onClick = function()
-          if noctalia.string.trim(draft) ~= "" then
-            send(draft)
-            render()
-          end
-        end,
+        onClick = send,
       }),
-    }),
-  }))
+    }))
+  panel.render(ui.column({ flexGrow = 1, gap = 12, align = "stretch" }, tree))
 end
 
 -- ── callbacks ───────────────────────────────────────────────────────────────
@@ -360,9 +437,13 @@ end)
 noctalia.state.watch(shared.KEY_STATUS, function()
   render()
 end)
+noctalia.state.watch(shared.KEY_COMPOSE, function()
+  render()
+end)
 
 function onOpen(context)
   isOpen = true
+  boxRev = nil
   closeButton = noctalia.getSetting("shell.show_close_buttons") ~= false
   noctalia.state.set(shared.KEY_PANEL_OPEN, true)
   panel.setWantsSecondTicks(true)
@@ -371,6 +452,9 @@ end
 
 function onClose()
   isOpen = false
+  if shared.compose().note then
+    shared.clearNote()
+  end
   noctalia.state.set(shared.KEY_PANEL_OPEN, false)
   panel.setWantsSecondTicks(false)
 end

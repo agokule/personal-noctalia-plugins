@@ -11,7 +11,13 @@
 --   plan     the decoded plan file, republished whenever the file changes
 --   status   { running = true, requestId, text, startedMs } while a run is
 --            going, then { running = false, requestId, ok, message, finishedMs }
---   command  set by the panel and launcher: { action = "replan", text, notify, requestId }
+--   command  set by the panel and launcher: { action = "replan", text, notify, requestId },
+--            or "pick", "paste", "detach" or "clear-note" for attachments
+--   draft, compose  the message being written in the panel, and its attachments
+--
+-- Attachments are handled here because the panel can't survive it: opening a
+-- file picker takes focus, and a panel is destroyed when it loses focus. So the
+-- panel closes, the service waits for the picker, and then reopens the panel.
 --
 -- IPC, for scripts and testing:
 --   noctalia msg plugin agokule/study-planner:service all export-calendar <path>
@@ -26,11 +32,23 @@ local EXPORT_WAIT_MS = 90000 -- how long to wait for noctalia's first calendar s
 local RUN_TIMEOUT_MS = 20 * 60000 -- the planner can wait 5 minutes for the email check's lock
 local FAST_TICK_MS = 2000
 local SLOW_TICK_MS = 15000
+local MAX_ATTACHMENTS = 8 -- school/attachments.py has the same limits
+local MAX_FILE_BYTES = 20 * 1024 * 1024
+
+local IMAGE_TYPES = { png = "image/png", jpg = "image/jpeg", webp = "image/webp", gif = "image/gif",
+  bmp = "image/bmp", tif = "image/tiff", avif = "image/avif" }
+local IMAGE_ORDER = { "png", "jpg", "webp", "gif", "bmp", "tif", "avif" } -- which to take from the clipboard first
+-- What the planner can read, for the file picker's filter.
+local PICKER_EXTENSIONS = { "png", "jpg", "jpeg", "webp", "gif", "bmp", "tif", "tiff", "avif", "heic", "heif", "pdf", "docx", "txt",
+  "md", "csv", "ics", "html" }
 
 local pendingExports = {} -- { path, deadline }
 local running = nil -- { requestId, text, notify, startedMs, calendarPath, gone }
 local planMtime = nil
 local checkingProcess = false
+local picking = false
+local pickerDir = nil -- where the last picked file was
+local compose = shared.compose()
 
 local function tr(key, subst)
   return noctalia.tr(key, subst)
@@ -128,6 +146,173 @@ local function reloadPlan(force: boolean)
   return plan
 end
 
+-- ── attachments ─────────────────────────────────────────────────────────────
+
+local function attachmentsDir(): string
+  return dataDir() .. "/attachments"
+end
+
+local function publishCompose(note: string?)
+  compose.note = note
+  noctalia.state.set(shared.KEY_COMPOSE, compose)
+end
+
+-- Replaces the text in the panel's box.
+local function setDraft(text: string)
+  noctalia.state.set(shared.KEY_DRAFT, text)
+  compose.rev += 1
+end
+
+local function openPanel()
+  noctalia.runAsync({ "noctalia", "msg", "panel-open", shared.PANEL_ID })
+end
+
+local function deleteTemp(attachments)
+  for _, a in ipairs(attachments or {}) do
+    if a.temp then
+      noctalia.removeFile(a.path)
+    end
+  end
+end
+
+-- Adds files to the message. `temp` files are pasted images, which are deleted
+-- once they've been sent or removed.
+local function attach(paths: { string }, temp: boolean)
+  local note = nil
+  for _, path in ipairs(paths) do
+    local name = path:match("([^/]+)/*$") or path
+    local info = noctalia.fileInfo(path)
+    local known = false
+    for _, a in ipairs(compose.attachments) do
+      known = known or a.path == path
+    end
+    if info == nil or info.isDir then
+      note = tr("attach.unreadable", { name = name })
+    elseif info.size > MAX_FILE_BYTES then
+      note = tr("attach.too_big", { name = name, mb = MAX_FILE_BYTES // (1024 * 1024) })
+    elseif #compose.attachments >= MAX_ATTACHMENTS and not known then
+      note = tr("attach.too_many", { count = MAX_ATTACHMENTS })
+    elseif not known then
+      local ext = (name:match("%.([^.]+)$") or ""):lower()
+      ext = ext == "jpeg" and "jpg" or ext == "tiff" and "tif" or ext
+      table.insert(compose.attachments, { path = path, name = name, image = IMAGE_TYPES[ext] ~= nil, temp = temp })
+    end
+  end
+  publishCompose(note)
+end
+
+local function detach(path: string)
+  for i, a in ipairs(compose.attachments) do
+    if a.path == path then
+      deleteTemp({ a })
+      table.remove(compose.attachments, i)
+      break
+    end
+  end
+  publishCompose(nil)
+end
+
+local function shellQuote(text: string): string
+  return "'" .. text:gsub("'", "'\\''") .. "'"
+end
+
+local function pickFiles()
+  if picking then
+    return
+  end
+  if not noctalia.commandExists("zenity") then
+    publishCompose(tr("attach.missing", { program = "zenity" }))
+    return
+  end
+  local patterns = {}
+  for _, ext in ipairs(PICKER_EXTENSIONS) do
+    table.insert(patterns, `*.{ext} *.{ext:upper()}`)
+  end
+  local dir = pickerDir or noctalia.expandPath("~/Downloads")
+  local picked = {}
+  -- runStream, since runAsync would kill the picker after a minute. The pause lets the compositor
+  -- hand focus back to a window first, so that doesn't close the reopened panel.
+  picking = noctalia.runStream(
+    "zenity --file-selection --multiple --separator='\n'"
+      .. ` --title={shellQuote(tr("attach.picker_title"))} --filename={shellQuote(dir .. "/")}`
+      .. ` --file-filter={shellQuote(tr("attach.picker_filter") .. " | " .. table.concat(patterns, " "))}`
+      .. ` --file-filter={shellQuote(tr("attach.picker_all") .. " | *")}; sleep 0.2; echo @done`,
+    function(line)
+      if line ~= "@done" then
+        if line:sub(1, 1) == "/" then
+          table.insert(picked, line)
+        end
+        return
+      end
+      picking = false
+      if #picked > 0 then
+        pickerDir = picked[1]:match("^(.*)/[^/]*$")
+      end
+      attach(picked, false)
+      openPanel()
+    end
+  )
+end
+
+local function pasteImage(ext: string)
+  local dir = attachmentsDir()
+  noctalia.mkdirAll(dir)
+  local path = `{dir}/{tr("attach.pasted")} {noctalia.formatTime("%H.%M.%S")}.{ext}`
+  noctalia.runAsync({ "/bin/sh", "-c", 'umask 077; exec wl-paste --type "$1" >"$2"', "sh", IMAGE_TYPES[ext], path },
+    function(result)
+      local info = noctalia.fileInfo(path)
+      if result.exitCode == 0 and info ~= nil and info.size > 0 then
+        attach({ path }, true)
+      else
+        noctalia.removeFile(path)
+        publishCompose(tr("attach.paste_failed"))
+      end
+    end, 20000)
+end
+
+local function paste()
+  if not noctalia.commandExists("wl-paste") then
+    publishCompose(tr("attach.missing", { program = "wl-paste" }))
+    return
+  end
+  noctalia.runAsync({ "wl-paste", "--list-types" }, function(result)
+    local types = {}
+    for line in result.stdout:gmatch("[^\n]+") do
+      types[line] = true
+    end
+    local function rest()
+      for _, ext in ipairs(IMAGE_ORDER) do
+        if types[IMAGE_TYPES[ext]] then
+          pasteImage(ext)
+          return
+        end
+      end
+      publishCompose(tr("attach.nothing"))
+    end
+    if not types["text/uri-list"] then
+      rest()
+      return
+    end
+    -- Files copied in a file manager.
+    noctalia.runAsync({ "wl-paste", "--no-newline", "--type", "text/uri-list" }, function(uris)
+      local paths = {}
+      for line in uris.stdout:gmatch("[^\r\n]+") do
+        local path = line:match("^file://[^/]*(/.*)$")
+        if path then
+          table.insert(paths, (path:gsub("%%(%x%x)", function(hex)
+            return string.char(tonumber(hex, 16) :: number)
+          end)))
+        end
+      end
+      if #paths > 0 then
+        attach(paths, false)
+      else
+        rest()
+      end
+    end)
+  end)
+end
+
 -- ── runs ────────────────────────────────────────────────────────────────────
 
 local function finish(ok: boolean, message: string)
@@ -138,6 +323,18 @@ local function finish(ok: boolean, message: string)
   running = nil
   tick()
   noctalia.removeFile(run.calendarPath) -- normally the planner already has
+  if ok then
+    deleteTemp(run.attachments)
+  elseif run.compose then
+    -- Put the message back so it can be sent again.
+    if (noctalia.state.get(shared.KEY_DRAFT) or "") == "" then
+      setDraft(run.text)
+    end
+    for _, a in ipairs(run.attachments) do
+      table.insert(compose.attachments, a)
+    end
+    publishCompose(nil)
+  end
   noctalia.state.set(shared.KEY_STATUS, {
     running = false,
     requestId = run.requestId,
@@ -166,7 +363,8 @@ local function logTail(): string
   return table.concat(lines, "\n", math.max(1, #lines - 4))
 end
 
-local function startRun(text: string, notify: boolean, requestId: string)
+-- `fromCompose` sends the panel's message, with its attachments.
+local function startRun(text: string, notify: boolean, requestId: string, fromCompose: boolean)
   if running ~= nil then
     noctalia.notifyError(tr("notify.failed"), tr("status.busy"))
     return
@@ -186,6 +384,11 @@ local function startRun(text: string, notify: boolean, requestId: string)
     table.insert(argv, "--request")
     table.insert(argv, text)
   end
+  local attachments = fromCompose and compose.attachments or {}
+  for _, a in ipairs(attachments) do
+    table.insert(argv, "--attach")
+    table.insert(argv, a.path)
+  end
   if not noctalia.runAsync(argv) then
     noctalia.removeFile(calendarPath)
     noctalia.notifyError(tr("notify.failed"), tr("status.no_start"))
@@ -198,13 +401,22 @@ local function startRun(text: string, notify: boolean, requestId: string)
     startedMs = noctalia.nowMs(),
     calendarPath = calendarPath,
     gone = 0,
+    compose = fromCompose,
+    attachments = attachments,
   }
   noctalia.state.set(shared.KEY_STATUS, {
     running = true,
     requestId = requestId,
     text = text,
     startedMs = running.startedMs,
+    compose = fromCompose,
+    attachments = attachments,
   })
+  if fromCompose then
+    compose.attachments = {}
+    setDraft("")
+    publishCompose(nil)
+  end
   tick()
 end
 
@@ -250,11 +462,24 @@ end
 -- ── callbacks ───────────────────────────────────────────────────────────────
 
 noctalia.state.watch(shared.KEY_COMMAND, function(command)
-  if type(command) ~= "table" or command.action ~= "replan" then
+  if type(command) ~= "table" then
     return
   end
-  local text = type(command.text) == "string" and noctalia.string.trim(command.text) or ""
-  startRun(text, command.notify == true, tostring(command.requestId or `r{math.floor(noctalia.nowMs())}`))
+  if command.action == "replan" then
+    local text = type(command.text) == "string" and noctalia.string.trim(command.text) or ""
+    startRun(text, command.notify == true, tostring(command.requestId or `r{math.floor(noctalia.nowMs())}`),
+      command.compose == true)
+  elseif command.action == "clear-note" then
+    publishCompose(nil)
+  elseif running ~= nil then
+    return -- the panel's box is off during a run
+  elseif command.action == "pick" then
+    pickFiles()
+  elseif command.action == "paste" then
+    paste()
+  elseif command.action == "detach" then
+    detach(tostring(command.path))
+  end
 end)
 
 function onIpc(event, payload)
@@ -265,7 +490,7 @@ function onIpc(event, payload)
     end
     exportCalendar(noctalia.expandPath(payload))
   elseif event == "replan" then
-    startRun(noctalia.string.trim(payload or ""), true, `r{math.floor(noctalia.nowMs())}`)
+    startRun(noctalia.string.trim(payload or ""), true, `r{math.floor(noctalia.nowMs())}`, false)
   elseif event == "reload" then
     reloadPlan(true)
   end
@@ -302,9 +527,18 @@ if type(status) == "table" and status.running and status.requestId then
     startedMs = status.startedMs or noctalia.nowMs(),
     calendarPath = `{dataDir()}/calendar-{status.requestId}.json`,
     gone = 0,
+    compose = status.compose == true,
+    attachments = status.attachments or {},
   }
 elseif status == nil then
   noctalia.state.set(shared.KEY_STATUS, { running = false })
+end
+-- Pasted images from before noctalia restarted belong to no message anymore.
+if noctalia.state.get(shared.KEY_COMPOSE) == nil then
+  for _, name in ipairs(noctalia.listDir(attachmentsDir()) or {}) do
+    noctalia.removeFile(`{attachmentsDir()}/{name}`)
+  end
+  publishCompose(nil)
 end
 reloadPlan(true)
 tick()

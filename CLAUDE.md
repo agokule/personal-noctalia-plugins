@@ -18,7 +18,10 @@ to the plugin store, so the store's submission rules (see "Publishing" below) ar
   It finds the result by `--request-id` in the plan file the script writes, or reads `last-run.log` if the process
   ended without one. The panel and `/study` launcher send `{ action = "replan", text, notify, requestId }` on the
   `command` state key. The panel shows the plan file as the script writes it, including each block's `class_day`
-  label and the `ignored` events map.
+  label and the `ignored` events map. The message being written lives in state, not in the panel (`draft`, written by
+  the panel, and `compose`, owned by the service), because a panel is destroyed when it loses focus. The service also
+  runs the file picker (`runStream`, as `runAsync` stops after 60 s) and reopens the panel afterwards. To replace the
+  text in the box, set `draft` first and then bump `compose.rev`: `ui.input` only takes `value` when it's created.
 - `example/` — **not one of these plugins.** A copy of `noctalia/example` from the official-plugins repo, kept as
   read-only API documentation. Don't edit it, "fix" it, or copy its id or settings into a real plugin. It differs
   from upstream only cosmetically; upstream may have moved on, so check there for anything new.
