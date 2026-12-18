@@ -22,6 +22,8 @@ to the plugin store, so the store's submission rules (see "Publishing" below) ar
   the panel, and `compose`, owned by the service), because a panel is destroyed when it loses focus. The service also
   runs the file picker (`runStream`, as `runAsync` stops after 60 s) and reopens the panel afterwards. To replace the
   text in the box, set `draft` first and then bump `compose.rev`: `ui.input` only takes `value` when it's created.
+  The `options` key (`{ model, effort }`, set by the panel's two menus and saved to `options.json` by the service)
+  becomes the script's `--plan-model`/`--plan-effort` on every run the plugin starts.
 - `example/` — **not one of these plugins.** A copy of `noctalia/example` from the official-plugins repo, kept as
   read-only API documentation. Don't edit it, "fix" it, or copy its id or settings into a real plugin. It differs
   from upstream only cosmetically; upstream may have moved on, so check there for anything new.
