@@ -1,11 +1,9 @@
 --!nonstrict
--- The study plan: the coming week's blocks by day, what the planner said last,
+-- The study plan: every upcoming block by day, what the planner said last,
 -- and a box to tell it what changed. The service runs the planner; this panel
 -- only renders its state and sends it commands.
 
 local shared = require("./shared.luau")
-
-local DAYS_SHOWN = 7
 
 local isOpen = false
 local draft = "" -- kept in noctalia.state too, since the panel is destroyed whenever it loses focus
@@ -258,14 +256,9 @@ local function nowCard(plan, now: number)
 end
 
 local function daysList(plan, now: number)
-  local blocks = shared.upcomingBlocks(plan)
-  local lastDay = shared.dayOf(now + (DAYS_SHOWN - 1) * 86400000)
   local out = {}
   local currentDay = nil
-  for _, block in ipairs(blocks) do
-    if block.date > lastDay then
-      break
-    end
+  for _, block in ipairs(shared.upcomingBlocks(plan)) do
     if block.date ~= currentDay then
       currentDay = block.date
       local classDay = type(block.class_day) == "string" and block.class_day ~= "" and ` · {block.class_day}` or ""

@@ -11,7 +11,7 @@ how you talk to the planner.
 
 - `service`: hands noctalia's calendar events to the script when it asks, runs the script when you ask for a
   change, and publishes the plan to the other entries.
-- `panel`: the week's blocks by day (with each day's cycle day and alternating class, such as "Day 3: Spanish"),
+- `panel`: every upcoming block by day (with each day's cycle day and alternating class, such as "Day 3: Spanish"),
   the block in progress with a bar that fills as it goes, the planner's last answer, its warnings, the events
   you said don't apply to you and what it remembers, and a box to tell it what changed. Open it with
   `noctalia msg panel-toggle agokule/study-planner:panel`.
