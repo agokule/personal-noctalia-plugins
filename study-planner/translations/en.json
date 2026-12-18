@@ -53,6 +53,23 @@
     "busy": "The planner is working…",
     "hint": "Type what changed to ask for a new plan"
   },
+  "options": {
+    "model": {
+      "default": "Default model",
+      "fable": "Fable",
+      "opus": "Opus",
+      "sonnet": "Sonnet",
+      "haiku": "Haiku"
+    },
+    "effort": {
+      "default": "Default effort",
+      "low": "Low effort",
+      "medium": "Medium effort",
+      "high": "High effort",
+      "xhigh": "Extra-high effort",
+      "max": "Max effort"
+    }
+  },
   "attach": {
     "files": "Attach",
     "files_tip": "Attach images, PDFs or documents",

@@ -33,6 +33,11 @@ opens a file picker (images, PDFs, `.docx` and text files, up to 8), and `Paste 
 from the clipboard. Ctrl+V only pastes text: noctalia's text box has no image paste, and capturing the key in the
 manifest would lose key presses (as of 5.8.0). Pasted images are kept in the plugin's data folder until they're sent.
 
+The two menus above the message box pick the Claude model the planner uses (Fable, Opus, Sonnet or Haiku) and how
+much effort it puts in (low to max). They're saved, and apply to every run the plugin starts, the refresh button and
+`/study` included, until you change them. "Default" leaves it to the script (Sonnet) and to the model. The daily email
+check always uses the script's own model.
+
 The panel can be closed at any time, since it's destroyed as soon as it loses focus. The message and its files stay
 until they're sent, and come back if the planner fails. `Attach` closes the panel and reopens it after the picker.
 
@@ -45,6 +50,7 @@ From a shell:
 ```sh
 noctalia msg plugin agokule/study-planner:service all replan "I have a dentist appointment Friday at 4"
 noctalia msg plugin agokule/study-planner:service all export-calendar /path/to/copy.json
+noctalia msg plugin agokule/study-planner:service all options "opus high"   # or "default default"
 ```
 
 `export-calendar` writes noctalia's events from a week ago to five weeks ahead as JSON. The script deletes its copy
@@ -53,8 +59,9 @@ as soon as it has read it, since noctalia keeps its own event cache encrypted.
 ## Settings
 
 - `script`: the planner script, default `~/.config/scripts/school_mail_events.py`. It's run as
-  `script --plan --calendar <copy> --request-id <id> [--request <text>] [--attach <file>]...`, and its output goes
-  to `last-run.log` in the plugin's data folder.
+  `script --plan --calendar <copy> --request-id <id> [--request <text>] [--attach <file>]... [--plan-model <model>]
+  [--plan-effort <level>]`, and its output goes to `last-run.log` in the plugin's data folder. The model and effort
+  chosen in the panel are kept in `options.json` there.
 - `plan_file`: the plan the script saves, default `~/.local/state/school-mail-events/study-plan.json`.
 
 ## Requirements

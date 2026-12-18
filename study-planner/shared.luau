@@ -20,6 +20,14 @@ M.KEY_PANEL_OPEN = "panel_open"
 -- something couldn't be attached.
 M.KEY_DRAFT = "draft"
 M.KEY_COMPOSE = "compose"
+-- Which Claude model and effort the planner uses: { model, effort }, each one
+-- of the values below, with "" for the script's or the model's default. The
+-- panel sets it and the service keeps it in options.json. Only runs the plugin
+-- starts use it, not the daily email check.
+M.KEY_OPTIONS = "options"
+
+M.MODELS = { "", "fable", "opus", "sonnet", "haiku" } -- claude --model aliases
+M.EFFORTS = { "", "low", "medium", "high", "xhigh", "max" } -- claude --effort levels
 
 local function command(fields)
   fields.requestId = `r{math.floor(noctalia.nowMs())}`
@@ -61,6 +69,20 @@ end
 function M.compose()
   local compose = noctalia.state.get(M.KEY_COMPOSE)
   return type(compose) == "table" and compose or { rev = 0, attachments = {} }
+end
+
+-- The model and effort to plan with, with anything unknown read as the default.
+function M.options(): { model: string, effort: string }
+  local options = noctalia.state.get(M.KEY_OPTIONS)
+  options = type(options) == "table" and options or {}
+  return {
+    model = table.find(M.MODELS, options.model) and options.model or "",
+    effort = table.find(M.EFFORTS, options.effort) and options.effort or "",
+  }
+end
+
+function M.setOptions(model: string, effort: string)
+  noctalia.state.set(M.KEY_OPTIONS, { model = model, effort = effort })
 end
 
 -- "YYYY-MM-DD" of a moment, in local time.

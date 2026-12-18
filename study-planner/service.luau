@@ -14,6 +14,7 @@
 --   command  set by the panel and launcher: { action = "replan", text, notify, requestId },
 --            or "pick", "paste", "detach" or "clear-note" for attachments
 --   draft, compose  the message being written in the panel, and its attachments
+--   options  { model, effort } to plan with, set by the panel and saved to options.json here
 --
 -- Attachments are handled here because the panel can't survive it: opening a
 -- file picker takes focus, and a panel is destroyed when it loses focus. So the
@@ -22,6 +23,7 @@
 -- IPC, for scripts and testing:
 --   noctalia msg plugin agokule/study-planner:service all export-calendar <path>
 --   noctalia msg plugin agokule/study-planner:service all replan [text]
+--   noctalia msg plugin agokule/study-planner:service all options "<model> <effort>"   ("default" for either)
 
 local shared = require("./shared.luau")
 
@@ -313,6 +315,39 @@ local function paste()
   end)
 end
 
+-- ── model and effort ────────────────────────────────────────────────────────
+
+local savedOptions = nil -- options.json as last read or written
+
+local function optionsPath(): string
+  return dataDir() .. "/options.json"
+end
+
+-- Publishes the saved choice, unless something already has (state outlives a reload).
+local function loadOptions()
+  savedOptions = noctalia.readFile(optionsPath())
+  if noctalia.state.get(shared.KEY_OPTIONS) == nil then
+    local options = savedOptions and noctalia.json.decode(savedOptions)
+    if type(options) == "table" then
+      noctalia.state.set(shared.KEY_OPTIONS, options)
+    end
+  end
+end
+
+local function saveOptions()
+  local text = noctalia.json.encode(shared.options())
+  if text == nil or text == savedOptions then
+    return
+  end
+  noctalia.mkdirAll(dataDir())
+  local ok, err = noctalia.writeFile(optionsPath(), text)
+  if ok then
+    savedOptions = text
+  else
+    noctalia.log(`study-planner: can't write {optionsPath()}: {err}`)
+  end
+end
+
 -- ── runs ────────────────────────────────────────────────────────────────────
 
 local function finish(ok: boolean, message: string)
@@ -389,6 +424,15 @@ local function startRun(text: string, notify: boolean, requestId: string, fromCo
     table.insert(argv, "--attach")
     table.insert(argv, a.path)
   end
+  local options = shared.options()
+  if options.model ~= "" then
+    table.insert(argv, "--plan-model")
+    table.insert(argv, options.model)
+  end
+  if options.effort ~= "" then
+    table.insert(argv, "--plan-effort")
+    table.insert(argv, options.effort)
+  end
   if not noctalia.runAsync(argv) then
     noctalia.removeFile(calendarPath)
     noctalia.notifyError(tr("notify.failed"), tr("status.no_start"))
@@ -411,6 +455,8 @@ local function startRun(text: string, notify: boolean, requestId: string, fromCo
     startedMs = running.startedMs,
     compose = fromCompose,
     attachments = attachments,
+    model = options.model,
+    effort = options.effort,
   })
   if fromCompose then
     compose.attachments = {}
@@ -482,6 +528,10 @@ noctalia.state.watch(shared.KEY_COMMAND, function(command)
   end
 end)
 
+noctalia.state.watch(shared.KEY_OPTIONS, function()
+  saveOptions()
+end)
+
 function onIpc(event, payload)
   if event == "export-calendar" then
     if payload == nil or payload == "" then
@@ -493,6 +543,15 @@ function onIpc(event, payload)
     startRun(noctalia.string.trim(payload or ""), true, `r{math.floor(noctalia.nowMs())}`, false)
   elseif event == "reload" then
     reloadPlan(true)
+  elseif event == "options" then
+    local model, effort = (payload or ""):match("^%s*(%S+)%s+(%S+)%s*$")
+    model = model == "default" and "" or model
+    effort = effort == "default" and "" or effort
+    if table.find(shared.MODELS, model) and table.find(shared.EFFORTS, effort) then
+      shared.setOptions(model, effort)
+    else
+      noctalia.log(`study-planner: options needs "<model> <effort>", got {payload}`)
+    end
   end
 end
 
@@ -540,5 +599,6 @@ if noctalia.state.get(shared.KEY_COMPOSE) == nil then
   end
   publishCompose(nil)
 end
+loadOptions()
 reloadPlan(true)
 tick()

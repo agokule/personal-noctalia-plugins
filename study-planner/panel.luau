@@ -93,6 +93,45 @@ local function attachmentRow(a)
   })
 end
 
+-- "Opus", "High effort", or "Default model" for "".
+local function optionLabel(kind: string, value: string): string
+  return tr(`options.{kind}.{value == "" and "default" or value}`)
+end
+
+-- The model and effort the next run plans with. They're saved, so they stay
+-- until changed, and also apply to the launcher's runs.
+local function optionsRow()
+  local options = shared.options()
+  local function choice(kind: string, values: { string }, current: string, pick: (string) -> ())
+    local labels, index = {}, 0
+    for i, value in ipairs(values) do
+      table.insert(labels, optionLabel(kind, value))
+      if value == current then
+        index = i - 1
+      end
+    end
+    return ui.select({
+      key = kind,
+      options = labels,
+      selectedIndex = index,
+      controlSize = "sm",
+      flexGrow = 1,
+      onChange = function(i)
+        pick(values[(tonumber(i) or 0) + 1] or "")
+      end,
+    })
+  end
+  return ui.row({ key = "options", gap = 8, align = "center" }, {
+    ui.glyph({ name = "sparkles", size = 16, color = "on_surface_variant" }),
+    choice("model", shared.MODELS, options.model, function(model)
+      shared.setOptions(model, options.effort)
+    end),
+    choice("effort", shared.EFFORTS, options.effort, function(effort)
+      shared.setOptions(options.model, effort)
+    end),
+  })
+end
+
 -- The message's attachments, and why the last one couldn't be added.
 local function attachmentsList(compose)
   local rows = {}
@@ -123,6 +162,16 @@ local function statusCard(plan, status)
         }),
       }),
     }
+    -- The model and effort it was started with, when they aren't the defaults.
+    local using = {}
+    for _, kind in ipairs({ "model", "effort" }) do
+      if type(status[kind]) == "string" and status[kind] ~= "" then
+        table.insert(using, optionLabel(kind, status[kind]))
+      end
+    end
+    if #using > 0 then
+      table.insert(children, smallLabel(table.concat(using, " · "), "primary", "running-options"))
+    end
     if type(status.text) == "string" and status.text ~= "" then
       table.insert(children, smallLabel(tr("status.waiting_text", { text = status.text }), nil, "running-text"))
     end
@@ -365,7 +414,7 @@ render = function()
     boxRev = compose.rev
     draft = noctalia.state.get(shared.KEY_DRAFT) or ""
   end
-  local tree = { ui.column({ key = "top", flexGrow = 1, gap = 12 }, top) }
+  local tree = { ui.column({ key = "top", flexGrow = 1, gap = 12 }, top), optionsRow() }
   for _, node in ipairs(attachmentsList(compose)) do
     table.insert(tree, node)
   end
@@ -438,6 +487,9 @@ noctalia.state.watch(shared.KEY_STATUS, function()
   render()
 end)
 noctalia.state.watch(shared.KEY_COMPOSE, function()
+  render()
+end)
+noctalia.state.watch(shared.KEY_OPTIONS, function()
   render()
 end)
 
