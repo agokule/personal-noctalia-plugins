@@ -2,7 +2,7 @@ local api = require("./api/requests.luau")
 local types = require('./utils/types.luau')
 local state = require('./utils/state.luau')
 local glyphs = require('./ui/glyphs.luau')
-
+local task_row = require('./ui/clickable-task-row.luau').task_row
 
 function update()
   local data = state.pluginData()
@@ -34,32 +34,7 @@ function update()
   }
 
   for i, task in ipairs(tasks) do
-    local task_id = task.id
-    local project_id = task.projectId
-    table.insert(task_rows, ui.row(
-      {
-        key = task.id, justify = "space_between",
-        align = "center", minWidth = 5000,
-        onClick = function()
-          api.complete_tasks({
-            projectId = project_id,
-            taskIds = { task_id }
-          }, function(res: HttpResponse)
-            if res.status < 200 or res.status >= 300 then
-              noctalia.notifyError("Ticktick complete task failed: " .. res.status, res.body)
-              return
-            end
-
-            noctalia.state.set('should_update', true)
-          end)
-        end
-      },
-      {
-        ui.glyph({ name = glyphs.unfinished_task, size = 200, flexGrow = 0 }),
-        ui.spacer({ width = 50, height = 10, flexGrow = 0}),
-        ui.label({ text = task.title, flexGrow = 1, fontSize = 200, textAlign = 'start' })
-      }
-    ))
+    table.insert(task_rows, task_row(task))
   end
 
   desktopWidget.render(ui.column( { minHeight = 3000 }, task_rows))
