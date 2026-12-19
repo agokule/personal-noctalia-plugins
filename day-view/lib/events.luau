@@ -14,6 +14,7 @@ export type DayEvent = {
   color: string, -- the calendar's "#rrggbb", "" when unknown
   location: string,
   url: string,
+  notes: string, -- the event's notes as plain text, "" when none (see M.notes)
   startMs: number,
   endMs: number,
   allDay: boolean,
@@ -32,6 +33,52 @@ local function lowerSet(list: { string }?): { [string]: boolean }
   end
   return set
 end
+
+-- ── notes ───────────────────────────────────────────────────────────────────
+
+local ENTITIES = { nbsp = " ", amp = "&", lt = "<", gt = ">", quot = '"', apos = "'" }
+
+local function codepoint(n: number?): string?
+  if n == nil or n <= 0 or n > 0x10FFFF then
+    return nil
+  end
+  local ok, ch = pcall(utf8.char, n)
+  return if ok then ch else nil
+end
+
+-- An event's notes (its DESCRIPTION) as plain text, from `description`. No
+-- noctalia release passes it to plugins yet (see the README), so this is ""
+-- until one does. Google's descriptions are HTML: line breaks, paragraphs and
+-- list items become new lines, other tags go and entities are decoded. Text
+-- counts as HTML only with a <br> or a closing tag, so plain notes keep an
+-- address like <bob@example.com>.
+function M.notes(raw: any): string
+  if type(raw) ~= "string" then
+    return ""
+  end
+  local text = raw:gsub("\r\n?", "\n")
+  if text:find("<[Bb][Rr]%s*/?>") or text:find("</%a[%w]*%s*>") then
+    text = text:gsub("<[Bb][Rr]%s*/?>", "\n")
+    text = text:gsub("</[Pp]>", "\n\n")
+    text = text:gsub("</[Dd][Ii][Vv]>", "\n")
+    text = text:gsub("<[Ll][Ii][^>]*>", "\n• ")
+    text = text:gsub("<[^>]*>", "")
+    text = text:gsub("&#[xX](%x+);", function(hex)
+      return codepoint(tonumber(hex, 16))
+    end)
+    text = text:gsub("&#(%d+);", function(dec)
+      return codepoint(tonumber(dec))
+    end)
+    text = text:gsub("&(%a+);", function(name)
+      return ENTITIES[string.lower(name)]
+    end)
+  end
+  text = text:gsub("[ \t]+\n", "\n")
+  text = text:gsub("\n\n\n+", "\n\n")
+  return text:match("^%s*(.-)%s*$") or ""
+end
+
+-- ── one day ─────────────────────────────────────────────────────────────────
 
 local function before(a: DayEvent, b: DayEvent): boolean
   if a.startMs ~= b.startMs then
@@ -70,6 +117,7 @@ function M.forDay(events: { any }, day: number, hidden: { string }?): ({ DayEven
       color = e.colorHex or "",
       location = e.location or "",
       url = e.url or "",
+      notes = M.notes(e.description),
       startMs = startMs,
       endMs = e.endMs or startMs,
       allDay = e.allDay == true,

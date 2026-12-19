@@ -54,6 +54,8 @@
     "calendar": "Calendar",
     "link": "Link",
     "open": "Open",
+    "notes": "Notes",
+    "show_more": "Show more",
     "all_day": "all-day",
     "from_to": "from {from} to {to}",
     "from": "from {when}",

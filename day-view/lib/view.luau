@@ -546,15 +546,49 @@ local function factRow(key: string, label: string, right)
   return ui.row({ key = key, height = 40, align = "center", gap = 8 }, children)
 end
 
+-- Lines of notes the compact (desktop) details show before "Show more".
+local NOTES_LINES = 3
+
+-- About how many lines `text` wraps to at `perLine` characters a line.
+local function wrappedLines(text: string, perLine: number): number
+  local n = 0
+  for line in (text .. "\n"):gmatch("(.-)\n") do
+    n += math.max(1, math.ceil((utf8.len(line) or #line) / perLine))
+  end
+  return n
+end
+
+-- "Notes", and the event's notes below it. Compact, they stop after
+-- NOTES_LINES lines and "Show more" calls onMore.
+local function notesBlock(text: string, ctx: Context, compact: boolean, lineChars: number?, onMore)
+  local head = { ui.label({ text = tr("detail.notes"), fontSize = 13, color = "on_surface", flexGrow = 1 }) }
+  local cut = compact and wrappedLines(text, lineChars or 40) > NOTES_LINES
+  if cut and onMore ~= nil then
+    table.insert(head, link("notes-more", tr("detail.show_more"), nil, onMore, ctx, 13))
+  end
+  return ui.column({ key = "notes", fill = "surface_container", radius = 10, paddingH = 12, paddingV = 10, gap = 4 }, {
+    ui.row({ key = "notes-head", align = "center", gap = 8 }, head),
+    ui.label({
+      key = "notes-text",
+      text = text,
+      fontSize = 13,
+      color = "on_surface_variant",
+      maxLines = if compact then NOTES_LINES else nil,
+    }),
+  })
+end
+
 export type DetailOptions = {
   backText: string,
   onBack: () -> (),
   now: number, -- epoch seconds
   compact: boolean?,
+  lineChars: number?, -- about how many characters fit on a line of notes, compact
+  onMore: (() -> ())?, -- "Show more" on notes cut short, compact
 }
 
 -- An event's details, like Apple's event page: title, location, when, how
--- long until it starts or ends, its calendar and its link.
+-- long until it starts or ends, its calendar, its link and its notes.
 function M.detail(e, ctx: Context, opts: DetailOptions)
   local c = M.eventColors(e.color, ctx)
   local compact = opts.compact == true
@@ -593,7 +627,7 @@ function M.detail(e, ctx: Context, opts: DetailOptions)
     }))
   end
 
-  return ui.column({ key = `detail-{e.key}`, gap = if compact then 10 else 16 }, {
+  local sections = {
     ui.row({ key = "back-row" }, {
       link("back", opts.backText, "chevron-left", opts.onBack, ctx, if compact then 13 else 15),
       ui.spacer({ flexGrow = 1 }),
@@ -605,7 +639,12 @@ function M.detail(e, ctx: Context, opts: DetailOptions)
       ui.label({ text = rel, fontSize = 12, fontWeight = "semibold", color = relColor }),
     }),
     ui.column({ key = "facts", fill = "surface_container", radius = 10, paddingH = 12 }, facts),
-  })
+  }
+  -- An event handed over from an older version of the widget has no notes.
+  if e.notes ~= nil and e.notes ~= "" then
+    table.insert(sections, notesBlock(e.notes, ctx, compact, opts.lineChars, opts.onMore))
+  end
+  return ui.column({ key = `detail-{e.key}`, gap = if compact then 10 else 16 }, sections)
 end
 
 return M

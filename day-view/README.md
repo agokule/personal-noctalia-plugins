@@ -11,7 +11,7 @@ details. It reads the calendars noctalia already syncs (`[calendar]` in the conf
 
 - `panel`: the whole day in a scrolling timeline, opened at the current time (or at the day's first event on other
   days). Clicking an event replaces the day with its details: the title, location, date and times, how long until
-  it starts or ends, its calendar, and its meeting link with buttons to copy or open it. Open it with
+  it starts or ends, its calendar, its meeting link with buttons to copy or open it, and its notes. Open it with
   `noctalia msg panel-toggle agokule/day-view:panel`, or on a given day with
   `noctalia msg panel-toggle agokule/day-view:panel 2026-12-25`.
 - `bar`: a calendar icon for the bar that opens and closes the panel. Hovering it lists what's left of today.
@@ -31,7 +31,12 @@ Bind the panel to a key in your compositor, for example in Umbriel or Hyprland:
 `noctalia msg panel-toggle agokule/day-view:panel`. Place the tile from the desktop widgets editor; it keeps the same
 size whatever it shows, and the shell scales it to the box you draw.
 
-`N more` under the all-day events lists the rest in the panel; in the tile, it opens the panel on that day.
+`N more` under the all-day events lists the rest in the panel; in the tile, it opens the panel on that day. In the
+tile, an event's notes stop after three lines, and `Show more` opens the event in the panel.
+
+Notes only appear once noctalia passes them to plugins. No release does yet: `noctalia.calendarEvents()` leaves out
+the event's description (iCal's `DESCRIPTION`). The plugin reads it from a `description` field as soon as there is
+one, and turns Google's HTML descriptions into plain text.
 
 ## Settings
 

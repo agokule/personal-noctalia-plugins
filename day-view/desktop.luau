@@ -13,6 +13,9 @@ local view = require("./lib/view.luau")
 local shared = require("./lib/shared.luau")
 
 local IDLE_RESET = 5 * 60 -- seconds on another day (or on a detail) before going back to today
+local PADDING = 14 -- around the tile's content
+local NOTES_CHAR_W = 6.6 -- px, about the average width of a 13px character in the notes
+local NOTES_INSET = 24 -- px, the notes block's padding on both sides
 
 local day = time.today()
 local selected = nil -- the DayEvent whose details are showing
@@ -46,15 +49,23 @@ local function openPanel(context: string?)
   end
 end
 
+local function openInPanel(e)
+  noctalia.state.set(shared.KEY_OPEN, { event = e, day = day, at = noctalia.nowMs() })
+  openPanel(nil)
+end
+
 local function select(e)
   touch()
   if noctalia.getConfig("details") == "panel" then
-    noctalia.state.set(shared.KEY_OPEN, { event = e, day = day, at = noctalia.nowMs() })
-    openPanel(nil)
+    openInPanel(e)
     return
   end
   selected = e
   render()
+end
+
+local function tileWidth(): number
+  return setting("width", 340, 220, 1200)
 end
 
 -- ── render ──────────────────────────────────────────────────────────────────
@@ -62,7 +73,8 @@ end
 local function body(ctx, now: number, today: number, opts)
   local height = view.timelineHeight(opts.toMin - opts.fromMin, opts.hourH)
   if selected ~= nil then
-    return view.detail(selected, ctx, {
+    local e = selected
+    return view.detail(e, ctx, {
       compact = true,
       backText = time.weekdayName(day),
       onBack = function()
@@ -71,6 +83,12 @@ local function body(ctx, now: number, today: number, opts)
         render()
       end,
       now = now,
+      lineChars = math.max(10, (tileWidth() - 2 * PADDING - NOTES_INSET) // NOTES_CHAR_W),
+      -- The tile can't scroll, so the rest of the notes are in the panel.
+      onMore = function()
+        touch()
+        openInPanel(e)
+      end,
     })
   end
 
@@ -133,12 +151,12 @@ function render()
 
   desktopWidget.render(ui.column({
     key = "root",
-    width = setting("width", 340, 220, 1200),
+    width = tileWidth(),
     fill = "surface",
     radius = 18,
     border = "outline_variant",
     borderWidth = 1,
-    padding = 14,
+    padding = PADDING,
     gap = 8,
   }, children))
 end
