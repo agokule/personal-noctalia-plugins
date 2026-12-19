@@ -1,0 +1,116 @@
+id = "agokule/day-view"
+name = "Day View"
+version = "0.1.0"
+plugin_api = 52 # clip; calendarEvents needs 37, revealKey 33, outline_variant 43, require 22
+author = "agokule"
+license = "MIT"
+dependencies = ["xdg-utils"] # xdg-open, for an event's link
+tags = ["productivity"]
+icon = "calendar"
+description = "Your calendars' day as a timeline, like the iPhone Calendar's day view, on the desktop and in a panel"
+
+[[setting]]
+key = "accent"
+type = "color"
+label_key = "settings.accent.label"
+description_key = "settings.accent.description"
+default = "#ff3b30"
+
+[[setting]]
+key = "week_start"
+type = "select"
+label_key = "settings.week_start.label"
+default = "sunday"
+options = [
+  { value = "sunday", label_key = "settings.week_start.sunday" },
+  { value = "monday", label_key = "settings.week_start.monday" },
+]
+
+[[setting]]
+key = "clock"
+type = "select"
+label_key = "settings.clock.label"
+description_key = "settings.clock.description"
+default = "auto"
+options = [
+  { value = "auto", label_key = "settings.clock.auto" },
+  { value = "12h", label_key = "settings.clock.12h" },
+  { value = "24h", label_key = "settings.clock.24h" },
+]
+
+[[setting]]
+key = "hidden_calendars"
+type = "string_list"
+label_key = "settings.hidden_calendars.label"
+description_key = "settings.hidden_calendars.description"
+default = []
+
+[[panel]]
+id = "panel"
+entry = "panel.luau"
+width = 420
+height = 760
+placement = "floating"
+position = "center"
+keyboard_focus = "on_demand"
+capture_keys = ["left", "right", "t", "backspace"]
+
+  [[panel.setting]]
+  key = "hour_height"
+  type = "int"
+  label_key = "settings.hour_height.label"
+  description_key = "settings.hour_height.description"
+  default = 56
+  min = 24
+  max = 160
+  step = 4
+
+[[desktop_widget]]
+id = "day"
+entry = "desktop.luau"
+
+  [[desktop_widget.setting]]
+  key = "hours"
+  type = "int"
+  label_key = "settings.hours.label"
+  description_key = "settings.hours.description"
+  default = 6
+  min = 2
+  max = 24
+
+  [[desktop_widget.setting]]
+  key = "hour_height"
+  type = "int"
+  label_key = "settings.hour_height.label"
+  description_key = "settings.hour_height.description"
+  default = 44
+  min = 24
+  max = 120
+  step = 4
+
+  [[desktop_widget.setting]]
+  key = "width"
+  type = "int"
+  label_key = "settings.width.label"
+  description_key = "settings.width.description"
+  default = 340
+  min = 220
+  max = 1200
+  step = 10
+
+  [[desktop_widget.setting]]
+  key = "show_week"
+  type = "bool"
+  label_key = "settings.show_week.label"
+  default = true
+
+  [[desktop_widget.setting]]
+  key = "details"
+  type = "select"
+  label_key = "settings.details.label"
+  description_key = "settings.details.description"
+  default = "inline"
+  options = [
+    { value = "inline", label_key = "settings.details.inline" },
+    { value = "panel", label_key = "settings.details.panel" },
+  ]

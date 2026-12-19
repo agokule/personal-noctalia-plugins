@@ -1,0 +1,70 @@
+{
+  "settings": {
+    "accent": {
+      "label": "Accent color",
+      "description": "Today, the current-time line and the links. Apple's red by default."
+    },
+    "week_start": {
+      "label": "Week starts on",
+      "sunday": "Sunday",
+      "monday": "Monday"
+    },
+    "clock": {
+      "label": "Clock",
+      "description": "Automatic follows the shell's time format.",
+      "auto": "Automatic",
+      "12h": "12-hour",
+      "24h": "24-hour"
+    },
+    "hidden_calendars": {
+      "label": "Hidden calendars",
+      "description": "Calendars to leave out, by name, such as a holidays calendar."
+    },
+    "hour_height": {
+      "label": "Hour height",
+      "description": "Pixels per hour on the timeline."
+    },
+    "hours": {
+      "label": "Hours shown",
+      "description": "How many hours the tile shows, starting an hour before now."
+    },
+    "width": {
+      "label": "Width",
+      "description": "Width of the tile's layout in pixels. The tile scales it to the box you draw."
+    },
+    "show_week": {
+      "label": "Show the week"
+    },
+    "details": {
+      "label": "Clicking an event",
+      "description": "Where an event's details open.",
+      "inline": "Shows its details in the tile",
+      "panel": "Opens them in the panel"
+    }
+  },
+  "view": {
+    "today": "Today",
+    "all_day": "all-day",
+    "noon": "Noon",
+    "more": "{count} more",
+    "not_synced": "Noctalia hasn't synced your calendars yet.",
+    "calendars_off": "Calendars are off. Turn them on in Settings → Calendar."
+  },
+  "detail": {
+    "calendar": "Calendar",
+    "link": "Link",
+    "open": "Open",
+    "all_day": "all-day",
+    "from_to": "from {from} to {to}",
+    "from": "from {when}",
+    "to": "to {when}",
+    "starts_in": "starts in {duration}",
+    "now_left": "now · {duration} left",
+    "ended_ago": "ended {duration} ago",
+    "today": "today",
+    "tomorrow": "tomorrow",
+    "yesterday": "yesterday",
+    "in_days": "in {count} days",
+    "days_ago": "{count} days ago"
+  }
+}
