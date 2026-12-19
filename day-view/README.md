@@ -7,13 +7,14 @@ details. It reads the calendars noctalia already syncs (`[calendar]` in the conf
 
 ## Plugin
 
-`agokule/day-view`, with two entries:
+`agokule/day-view`, with three entries:
 
 - `panel`: the whole day in a scrolling timeline, opened at the current time (or at the day's first event on other
   days). Clicking an event replaces the day with its details: the title, location, date and times, how long until
   it starts or ends, its calendar, and its meeting link with buttons to copy or open it. Open it with
   `noctalia msg panel-toggle agokule/day-view:panel`, or on a given day with
   `noctalia msg panel-toggle agokule/day-view:panel 2026-12-25`.
+- `bar`: a calendar icon for the bar that opens and closes the panel. Hovering it lists what's left of today.
 - `day`: the same view as a desktop widget. Desktop widgets can't scroll, so it shows a window of a few hours that
   starts an hour before now (at the first event on other days). Clicking an event shows its details in the tile, or
   in the panel. Five minutes after you last clicked it, it goes back to today.
@@ -22,6 +23,9 @@ details. It reads the calendars noctalia already syncs (`[calendar]` in the conf
 
 In both, the week strip picks a day, `‹` and `›` move a day, and `Today` comes back. In the panel, `←` and `→` move a
 day too, `t` goes to today, and `Backspace` goes back from an event's details. Esc closes it.
+
+Add the bar widget with a `[widget.<name>]` table of `type = "agokule/day-view:bar"` and its name in one of the bar's
+lists, or from the bar's widget settings.
 
 Bind the panel to a key in your compositor, for example in Umbriel or Hyprland:
 `noctalia msg panel-toggle agokule/day-view:panel`. Place the tile from the desktop widgets editor; it keeps the same

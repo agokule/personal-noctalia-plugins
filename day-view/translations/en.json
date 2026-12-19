@@ -66,5 +66,8 @@
     "yesterday": "yesterday",
     "in_days": "in {count} days",
     "days_ago": "{count} days ago"
+  },
+  "bar": {
+    "nothing_left": "Nothing else today"
   }
 }

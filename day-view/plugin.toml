@@ -65,6 +65,10 @@ capture_keys = ["left", "right", "t", "backspace"]
   max = 160
   step = 4
 
+[[widget]]
+id = "bar"
+entry = "bar.luau"
+
 [[desktop_widget]]
 id = "day"
 entry = "desktop.luau"
