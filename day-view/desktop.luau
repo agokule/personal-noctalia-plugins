@@ -107,7 +107,6 @@ function render()
 
   local hours = setting("hours", 6, 2, 24)
   local opts = { fromMin = 0, toMin = hours * 60, hourH = setting("hour_height", 44, 24, 120) }
-  -- A day at a time: the tile has no keys, and the week strip is right there for longer jumps.
   local nav = {
     prev = function()
       show(time.addDays(day, -1))

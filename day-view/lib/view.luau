@@ -175,7 +175,8 @@ end
 -- ── header ──────────────────────────────────────────────────────────────────
 
 -- "December" in the accent color, with ‹ Today › on the right.
--- nav = { prev, today, next }, each a function; the entry decides how far ‹ and › go.
+-- nav = { prev, today, next }, each a function. ‹ and › move a day; the week strip
+-- is there for longer jumps.
 function M.header(day: number, today: number, ctx: Context, nav, compact: boolean?)
   local size = if compact then 13 else 15
   return ui.row({ key = "header", align = "center" }, {
