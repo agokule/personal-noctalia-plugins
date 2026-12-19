@@ -47,10 +47,10 @@ end
 
 local function dayView(ctx, now: number, today: number)
   local nav = {
-    prevWeek = function()
+    prev = function()
       show(time.addDays(day, -7))
     end,
-    nextWeek = function()
+    next = function()
       show(time.addDays(day, 7))
     end,
     today = function()

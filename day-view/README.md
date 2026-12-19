@@ -20,8 +20,8 @@ details. It reads the calendars noctalia already syncs (`[calendar]` in the conf
 
 ## Usage
 
-In both, the week strip picks a day, `‹` and `›` move a week, and `Today` comes back. In the panel, `←` and `→` move a
-day, `t` goes to today, and `Backspace` goes back from an event's details. Esc closes it.
+In both, the week strip picks a day and `Today` comes back. `‹` and `›` move a day in the tile and a week in the panel,
+where `←` and `→` move a day, `t` goes to today, and `Backspace` goes back from an event's details. Esc closes it.
 
 Bind the panel to a key in your compositor, for example in Umbriel or Hyprland:
 `noctalia msg panel-toggle agokule/day-view:panel`. Place the tile from the desktop widgets editor; it keeps the same

@@ -175,7 +175,7 @@ end
 -- ── header ──────────────────────────────────────────────────────────────────
 
 -- "December" in the accent color, with ‹ Today › on the right.
--- nav = { prevWeek, today, nextWeek }, each a function.
+-- nav = { prev, today, next }, each a function; the entry decides how far ‹ and › go.
 function M.header(day: number, today: number, ctx: Context, nav, compact: boolean?)
   local size = if compact then 13 else 15
   return ui.row({ key = "header", align = "center" }, {
@@ -187,9 +187,9 @@ function M.header(day: number, today: number, ctx: Context, nav, compact: boolea
       maxLines = 1,
       flexGrow = 1,
     }),
-    link("prev-week", nil, "chevron-left", nav.prevWeek, ctx, size),
+    link("prev", nil, "chevron-left", nav.prev, ctx, size),
     link("today", tr("view.today"), nil, nav.today, ctx, size, day ~= today),
-    link("next-week", nil, "chevron-right", nav.nextWeek, ctx, size),
+    link("next", nil, "chevron-right", nav.next, ctx, size),
   })
 end
 
