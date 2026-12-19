@@ -24,6 +24,12 @@ to the plugin store, so the store's submission rules (see "Publishing" below) ar
   text in the box, set `draft` first and then bump `compose.rev`: `ui.input` only takes `value` when it's created.
   The `options` key (`{ model, effort }`, set by the panel's two menus and saved to `options.json` by the service)
   becomes the script's `--plan-model`/`--plan-effort` on every run the plugin starts.
+- `day-view/` (`agokule/day-view`) — noctalia's calendars (`noctalia.calendarEvents()`) as an Apple Calendar-style
+  day view, as a panel (`panel`, the whole day in a `ui.scroll`) and a desktop widget (`day`, a fixed window of hours
+  starting an hour before now). No service: each entry reads the events itself. The pure parts are in `lib/`
+  (`time.luau` day math and strings, `events.luau` one day's events, `layout.luau` card positions and overlap
+  lanes); `lib/view.luau` builds every tree for both entries. Clicking an event shows its details in place; with the
+  widget's `details = "panel"` it sets the `open_event` state key and runs `noctalia msg panel-open` instead.
 - `example/` — **not one of these plugins.** A copy of `noctalia/example` from the official-plugins repo, kept as
   read-only API documentation. Don't edit it, "fix" it, or copy its id or settings into a real plugin. It differs
   from upstream only cosmetically; upstream may have moved on, so check there for anything new.
@@ -222,6 +228,16 @@ unchanged tree is cheap. Give list children a stable `key`.
   Open one from code with `noctalia.togglePanel("author/plugin:panel")`, which **takes no context**, so pass "what
   to open" through a state key first (quill uses a `pending_action` key). `panel-open <id> <context>` over IPC does
   carry context into `onOpen`.
+- **Overlap and placement.** There's no absolute positioning, but two tricks cover it (both used in `day-view`):
+  - A column of children that are each `H` tall with `gap = -H` stacks them all on the same spot (the community
+    `cookie-clock` plugin does this). Later children paint over earlier ones. Put the click targets in the last
+    layer, as the layers below it are untested for click-through.
+  - Inside a layer, place a node at a y by putting a transparent `ui.box({ height = y })` above it. Every height
+    has to be computed, so give every placed node an explicit `height`.
+  - API 52 adds paint-only `translateX`/`translateY`/`scale`/`rotation` on every node, and `clip` on
+    column/row. The host accepts them although `noctalia.d.luau` doesn't declare them yet.
+  - Siblings with `flexGrow = 1` and no width do split a row evenly, even with labels of different lengths in them.
+  - A label inside a `row` overflows instead of ellipsizing; one stretched across a column respects `maxLines`.
 - **Desktop widgets** can't type, so anything that needs a text field opens a panel (`timer` and `quill` both do
   this). `ui.image` loads local files only, so `noctalia.download` remote images first.
 
@@ -284,6 +300,8 @@ Each of these appears in `~/.cache/noctalia/noctalia.log`:
   parse error kills the whole entry at load, and luau-lsp flags these before the shell does.
 - `invalid argument #1 to 'insert' (table expected, got nil)`: reading a state key or decoded field before anything
   set it.
+- `attempt to modify a readonly table`: the `noctalia` table (and the other host namespaces) can't be patched,
+  for instance to fake `calendarEvents` in a test. Wrap the plugin's own module function instead.
 
 ## Publishing (only if a plugin is ever submitted)
 
@@ -415,6 +433,16 @@ There is no test runner and no `luau` binary on this machine; `lua5.4` and `luac
 
 `luac5.4 -p` on a stripped file is a cheap syntax check. Anything that touches the host API has to be verified by
 reloading in the shell.
+
+Faster for Luau-heavy modules: test them in the shell's own runtime. Add a temporary `[[service]]` entry (say
+`selftest.luau`) that requires the modules, checks results and `noctalia.log`s a summary. `config-reload` and
+enabling the plugin run it, and the summary lands in the log. Give it an `onIpc` to drive the UI entries through state
+keys too. Remove the file and the manifest entry before committing.
+
+To see a change, open the entry and screenshot it: `noctalia msg panel-open <id>`, `grim -g "0,0 1920x1080" out.png`
+(the left output; the right is at x 1920), `panel-close`, then crop with `magick`. A desktop widget can be previewed the
+same way through a temporary `[[panel]]` whose entry is `sed 's/desktopWidget\.render/panel.render/'` of the widget
+script. There's no way to click from here (no `ydotool`), so clicks have to be checked by hand.
 
 ## Conventions
 
