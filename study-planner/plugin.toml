@@ -1,7 +1,7 @@
 id = "agokule/study-planner"
 name = "Study Planner"
-version = "0.3.0"
-plugin_api = 56 # notification buttons; calendarEvents needs 37, argv runAsync 24, require 22
+version = "0.4.0"
+plugin_api = 56 # notification buttons; calendarEvents needs 37, layers 36, argv runAsync 24, require 22
 author = "agokule"
 license = "MIT"
 # zenity picks files, and wl-paste reads images from the clipboard
@@ -24,6 +24,39 @@ label_key = "settings.plan_file.label"
 description_key = "settings.plan_file.description"
 default = "~/.local/state/school-mail-events/study-plan.json"
 
+[[setting]]
+key = "timer"
+type = "bool"
+label_key = "settings.timer.label"
+description_key = "settings.timer.description"
+default = true
+
+[[setting]]
+key = "timer_corner"
+type = "select"
+label_key = "settings.timer_corner.label"
+description_key = "settings.timer_corner.description"
+default = "bottom_right"
+options = [
+  { value = "top_left", label_key = "settings.timer_corner.top_left" },
+  { value = "top_right", label_key = "settings.timer_corner.top_right" },
+  { value = "bottom_left", label_key = "settings.timer_corner.bottom_left" },
+  { value = "bottom_right", label_key = "settings.timer_corner.bottom_right" },
+]
+visible_when = { key = "timer", values = ["true"] }
+
+[[setting]]
+key = "timer_output"
+type = "select"
+label_key = "settings.timer_output.label"
+description_key = "settings.timer_output.description"
+default = "focused"
+options = [
+  { value = "focused", label_key = "settings.timer_output.focused" },
+  { value = "all", label_key = "settings.timer_output.all" },
+]
+visible_when = { key = "timer", values = ["true"] }
+
 [[service]]
 id = "service"
 entry = "service.luau"
@@ -43,3 +76,14 @@ entry = "launcher.luau"
 prefix = "study"
 glyph = "calendar-time"
 include_in_global_search = false
+
+# The timer during a block. The service shows and hides it, and moves it to the
+# corner and screen the settings pick.
+[[layer]]
+id = "timer"
+entry = "timer.luau"
+layer = "overlay"
+anchors = ["bottom", "right"]
+margins = { bottom = 16, right = 16 }
+keyboard = "none"
+output = "focused"

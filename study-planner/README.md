@@ -7,7 +7,7 @@ how you talk to the planner.
 
 ## Plugin
 
-`agokule/study-planner`, with three entries:
+`agokule/study-planner`, with four entries:
 
 - `service`: hands noctalia's calendar events to the script when it asks, runs the script when you ask for a
   change, and publishes the plan to the other entries.
@@ -15,6 +15,10 @@ how you talk to the planner.
   the block in progress with a bar that fills as it goes, the planner's last answer, its warnings, the events
   you said don't apply to you and what it remembers, and a box to tell it what changed. Open it with
   `noctalia msg panel-toggle agokule/study-planner:panel`.
+- `timer`: a small square in a corner of the screen while a block is going on, with what to work on, its notes and
+  due date, the time left and the time it has gone on so far. It sits above every window, fullscreen ones included,
+  and goes away when the block ends. Clicking it opens the panel (it hides while the panel is open), and its button
+  shrinks it to just the time left until the next block starts.
 - `launcher`: `/study <what changed>` asks for a new plan and shows the result as a notification. `/study` on its
   own lists the next blocks and opens the panel.
 
@@ -63,6 +67,9 @@ as soon as it has read it, since noctalia keeps its own event cache encrypted.
   [--plan-effort <level>]`, and its output goes to `last-run.log` in the plugin's data folder. The model and effort
   chosen in the panel are kept in `options.json` there.
 - `plan_file`: the plan the script saves, default `~/.local/state/school-mail-events/study-plan.json`.
+- `timer`: whether to show the timer during blocks, default on.
+- `timer_corner`: which corner it sits in, default bottom right (top right is where notifications show up).
+- `timer_output`: the screen that's focused when the block starts (the default), or every screen.
 
 ## Requirements
 

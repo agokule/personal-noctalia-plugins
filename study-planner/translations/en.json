@@ -8,6 +8,24 @@
     "plan_file": {
       "label": "Plan file",
       "description": "Where the planner saves the plan (study-plan.json in its state folder)."
+    },
+    "timer": {
+      "label": "Timer during study blocks",
+      "description": "Shows what to work on and the time left in a small window in a corner, above every other window, while a block is going on."
+    },
+    "timer_corner": {
+      "label": "Timer corner",
+      "description": "Which corner of the screen the timer sits in.",
+      "top_left": "Top left",
+      "top_right": "Top right",
+      "bottom_left": "Bottom left",
+      "bottom_right": "Bottom right"
+    },
+    "timer_output": {
+      "label": "Timer screen",
+      "description": "The screen you're on when the block starts, or every screen.",
+      "focused": "The focused screen",
+      "all": "Every screen"
     }
   },
   "notify": {
@@ -86,5 +104,10 @@
     "unreadable": "Can't read {name}.",
     "too_big": "{name} is over {mb} MB.",
     "too_many": "At most {count} files can be attached."
+  },
+  "timer": {
+    "left": "left",
+    "spent": "so far",
+    "due": "Due {due}"
   }
 }

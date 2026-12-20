@@ -1,9 +1,10 @@
 --!nonstrict
--- Names and helpers shared by the service, panel and launcher.
+-- Names and helpers shared by the service, panel, launcher and timer.
 
 local M = {}
 
 M.PANEL_ID = "agokule/study-planner:panel"
+M.TIMER_ID = "timer" -- the [[layer]] shown during a block, by its local id
 
 -- noctalia.state keys. The service owns "plan" and "status"; the panel and
 -- launcher send work to it through "command".
@@ -25,6 +26,9 @@ M.KEY_COMPOSE = "compose"
 -- panel sets it and the service keeps it in options.json. Only runs the plugin
 -- starts use it, not the daily email check.
 M.KEY_OPTIONS = "options"
+-- The uid of the block whose timer was shrunk to just the time left. The next
+-- block opens full size again.
+M.KEY_TIMER_SMALL = "timer_small"
 
 M.MODELS = { "", "fable", "opus", "sonnet", "haiku" } -- claude --model aliases
 M.EFFORTS = { "", "low", "medium", "high", "xhigh", "max" } -- claude --effort levels
@@ -117,6 +121,26 @@ function M.upcomingBlocks(plan): { any }
     return a.start_ms < b.start_ms
   end)
   return out
+end
+
+-- The block in progress, or nil between blocks.
+function M.currentBlock(plan, now: number)
+  local block = M.upcomingBlocks(plan)[1]
+  if block ~= nil and block.start_ms <= now then
+    return block
+  end
+  return nil
+end
+
+-- When the block in progress changes next: the end of the current block or
+-- the start of the next one. nil when nothing is planned.
+function M.nextChange(plan, now: number): number?
+  local soonest = nil
+  for _, block in ipairs(M.upcomingBlocks(plan)) do
+    local at = if block.start_ms > now then block.start_ms else block.end_ms
+    soonest = if soonest == nil then at else math.min(soonest, at)
+  end
+  return soonest
 end
 
 -- A span of time, rounded up to the minute: "25 min", "1 h 5 min".

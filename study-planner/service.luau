@@ -15,6 +15,11 @@
 --            or "pick", "paste", "detach" or "clear-note" for attachments
 --   draft, compose  the message being written in the panel, and its attachments
 --   options  { model, effort } to plan with, set by the panel and saved to options.json here
+--   timer_small  the uid of the block whose timer was shrunk, set by the timer
+--
+-- The timer is a [[layer]] this service shows while a block is going on, in the
+-- corner the settings pick. It ticks at each block's start and end to show and
+-- hide it on time, and hides it while the panel is open.
 --
 -- Attachments are handled here because the panel can't survive it: opening a
 -- file picker takes focus, and a panel is destroyed when it loses focus. So the
@@ -61,8 +66,16 @@ local function dataDir(): string
   return dir or noctalia.expandPath("~/.local/state/noctalia/plugins/data/agokule/study-planner")
 end
 
+-- Ticks fast during a run, and also right when a block starts or ends, so the
+-- timer comes and goes on time.
 local function tick()
-  noctalia.setUpdateInterval((running ~= nil or #pendingExports > 0) and FAST_TICK_MS or SLOW_TICK_MS)
+  local now = noctalia.nowMs()
+  local interval = (running ~= nil or #pendingExports > 0) and FAST_TICK_MS or SLOW_TICK_MS
+  local change = shared.nextChange(noctalia.state.get(shared.KEY_PLAN), now)
+  if change ~= nil then
+    interval = math.clamp(change - now + 50, 250, interval)
+  end
+  noctalia.setUpdateInterval(interval)
 end
 
 -- ── calendar export ─────────────────────────────────────────────────────────
@@ -348,6 +361,47 @@ local function saveOptions()
   end
 end
 
+-- ── timer ───────────────────────────────────────────────────────────────────
+
+local TIMER_MARGIN = 16
+local CORNERS = {
+  top_left = { "top", "left" },
+  top_right = { "top", "right" },
+  bottom_left = { "bottom", "left" },
+  bottom_right = { "bottom", "right" },
+}
+
+local timerShown = nil -- unknown after a reload, so the first sync shows or hides it either way
+
+-- Puts the timer in the corner and on the screen the settings ask for.
+local function placeTimer()
+  local anchors = CORNERS[noctalia.getConfig("timer_corner") or ""] or CORNERS.bottom_right
+  local margins = {}
+  for _, side in ipairs(anchors) do
+    margins[side] = TIMER_MARGIN
+  end
+  local output = noctalia.getConfig("timer_output") == "all" and "all" or "focused"
+  noctalia.layer.configure(shared.TIMER_ID, { anchors = anchors, margins = margins, output = output })
+end
+
+-- Shows the timer while a block is going on, unless it's turned off or the
+-- panel is open (which shows the same block, and would be underneath it).
+local function syncTimer()
+  local want = noctalia.getConfig("timer") ~= false
+    and noctalia.state.get(shared.KEY_PANEL_OPEN) ~= true
+    and shared.currentBlock(noctalia.state.get(shared.KEY_PLAN), noctalia.nowMs()) ~= nil
+  if want == timerShown then
+    return
+  end
+  timerShown = want
+  if want then
+    placeTimer()
+    noctalia.layer.show(shared.TIMER_ID)
+  else
+    noctalia.layer.hide(shared.TIMER_ID)
+  end
+end
+
 -- ── runs ────────────────────────────────────────────────────────────────────
 
 local function finish(ok: boolean, message: string)
@@ -532,6 +586,10 @@ noctalia.state.watch(shared.KEY_OPTIONS, function()
   saveOptions()
 end)
 
+noctalia.state.watch(shared.KEY_PANEL_OPEN, function()
+  syncTimer()
+end)
+
 function onIpc(event, payload)
   if event == "export-calendar" then
     if payload == nil or payload == "" then
@@ -565,15 +623,19 @@ end
 
 function onConfigChanged()
   reloadPlan(true)
+  timerShown = nil -- shows it again, in the corner and on the screen the settings now say
+  syncTimer()
+  tick()
 end
 
 function update()
   if #pendingExports > 0 then
     retryExports()
-    tick()
   end
   local plan = reloadPlan(false)
   checkRun(plan)
+  syncTimer()
+  tick()
 end
 
 -- State outlives a reload of this script, so pick a run that was going back up.
@@ -601,4 +663,5 @@ if noctalia.state.get(shared.KEY_COMPOSE) == nil then
 end
 loadOptions()
 reloadPlan(true)
+syncTimer()
 tick()
