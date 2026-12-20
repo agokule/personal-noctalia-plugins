@@ -29,7 +29,9 @@ lists, or from the bar's widget settings.
 
 Bind the panel to a key in your compositor, for example in Umbriel or Hyprland:
 `noctalia msg panel-toggle agokule/day-view:panel`. Place the tile from the desktop widgets editor; it keeps the same
-size whatever it shows, and the shell scales it to the box you draw.
+size whatever it shows, and the shell scales it to the box you draw. The tile draws its own background and border,
+so turn off the widget's background in the editor (`background = false` in its `settings`), or the shell frames it
+in a second one.
 
 `N more` under the all-day events lists the rest in the panel; in the tile, it opens the panel on that day. In the
 tile, an event's notes stop after three lines, and `Show more` opens the event in the panel.
