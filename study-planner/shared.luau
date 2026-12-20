@@ -1,13 +1,14 @@
 --!nonstrict
--- Names and helpers shared by the service, panel, launcher and timer.
+-- Names and helpers shared by the service, panel, launcher, timer and mover.
 
 local M = {}
 
 M.PANEL_ID = "agokule/study-planner:panel"
 M.TIMER_ID = "timer" -- the [[layer]] shown during a block, by its local id
+M.MOVER_ID = "mover" -- the [[layer]] over the whole screen while the timer is moved
 
 -- noctalia.state keys. The service owns "plan" and "status"; the panel and
--- launcher send work to it through "command".
+-- launcher send work to it through "command", and so do the timer and mover.
 M.KEY_PLAN = "plan"
 M.KEY_STATUS = "status"
 M.KEY_COMMAND = "command"
@@ -68,6 +69,41 @@ end
 
 function M.clearNote()
   command({ action = "clear-note" })
+end
+
+-- Picks the timer up, to put it down somewhere else on `output` (its connector).
+function M.moveTimer(output: string)
+  command({ action = "timer-move", output = output })
+end
+
+-- Puts the timer down: `anchors` are the edges it's measured from (up to one of
+-- "top" or "bottom" and one of "left" or "right": two make a corner, one the
+-- middle of an edge, none the middle of the screen), and `margins` its distance
+-- from them. Measured from the screen's edges, bar included, unless `clear`,
+-- which keeps it clear of the bar.
+function M.placeTimer(anchors: { string }, margins: { [string]: number }, clear: boolean)
+  command({ action = "timer-place", anchors = anchors, margins = margins, clear = clear })
+end
+
+M.SPOT_MARGIN = 16 -- how far the timer stays from the edges it's put against
+
+-- The margins that put the timer against `anchors`, clear of the bar.
+function M.spotMargins(anchors: { string }): { [string]: number }
+  local margins = {}
+  for _, side in ipairs(anchors) do
+    margins[side] = M.SPOT_MARGIN
+  end
+  return margins
+end
+
+-- Puts the timer back down where it was.
+function M.cancelMove()
+  command({ action = "timer-cancel" })
+end
+
+-- Puts the timer back in the corner the settings pick.
+function M.resetTimer()
+  command({ action = "timer-reset" })
 end
 
 function M.compose()

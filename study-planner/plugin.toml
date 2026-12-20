@@ -1,6 +1,6 @@
 id = "agokule/study-planner"
 name = "Study Planner"
-version = "0.4.0"
+version = "0.5.0"
 plugin_api = 56 # notification buttons; calendarEvents needs 37, layers 36, argv runAsync 24, require 22
 author = "agokule"
 license = "MIT"
@@ -85,5 +85,16 @@ entry = "timer.luau"
 layer = "overlay"
 anchors = ["bottom", "right"]
 margins = { bottom = 16, right = 16 }
+keyboard = "none"
+output = "focused"
+
+# Over the whole screen while the timer is being moved: a copy of it follows the
+# pointer, and a click puts it down. The service shows it on the timer's screen.
+[[layer]]
+id = "mover"
+entry = "mover.luau"
+layer = "overlay"
+anchors = ["top", "bottom", "left", "right"]
+exclusive_zone = -1
 keyboard = "none"
 output = "focused"

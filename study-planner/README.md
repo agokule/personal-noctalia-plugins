@@ -7,7 +7,7 @@ how you talk to the planner.
 
 ## Plugin
 
-`agokule/study-planner`, with four entries:
+`agokule/study-planner`, with five entries:
 
 - `service`: hands noctalia's calendar events to the script when it asks, runs the script when you ask for a
   change, and publishes the plan to the other entries.
@@ -16,9 +16,15 @@ how you talk to the planner.
   you said don't apply to you and what it remembers, and a box to tell it what changed. Open it with
   `noctalia msg panel-toggle agokule/study-planner:panel`.
 - `timer`: a small square in a corner of the screen while a block is going on, with what to work on, its notes and
-  due date, and a ring that fills up as the block goes on, with the time left and the block's length in it. It sits above every window, fullscreen ones included,
-  and goes away when the block ends. Clicking it opens the panel (it hides while the panel is open), and its button
-  shrinks it to just the time left until the next block starts.
+  due date, and a ring that fills up as the block goes on, with the time left and the block's length in it. It sits
+  above every window, fullscreen ones included, and goes away when the block ends. Clicking it opens the panel (it
+  hides while the panel is open). The button in its bottom right corner shrinks it to just the time left until the
+  next block starts, and the one in its bottom left picks it up to move it.
+- `mover`: covers the timer's screen while it's being moved. A copy of the timer follows the pointer, and a click
+  puts the timer down there. It's pick up and put down rather than press and drag, because a layer can't follow a
+  held button. The three-by-three grid of arrows along the top puts it in a corner, the middle of an edge, or the
+  middle of the screen instead, clear of the bar. `Back to the corner` puts the timer back where the settings say,
+  and `Cancel` leaves it where it was.
 - `launcher`: `/study <what changed>` asks for a new plan and shows the result as a notification. `/study` on its
   own lists the next blocks and opens the panel.
 
@@ -68,7 +74,10 @@ as soon as it has read it, since noctalia keeps its own event cache encrypted.
   chosen in the panel are kept in `options.json` there.
 - `plan_file`: the plan the script saves, default `~/.local/state/school-mail-events/study-plan.json`.
 - `timer`: whether to show the timer during blocks, default on.
-- `timer_corner`: which corner it sits in, default bottom right (top right is where notifications show up).
+- `timer_corner`: which corner it sits in, default bottom right (top right is where notifications show up). Once
+  the timer has been moved it stays where it was put, in `timer-position.json` in the plugin's data folder, until
+  another corner is picked here, `Back to the corner` is clicked, or
+  `noctalia msg plugin agokule/study-planner:service all timer-reset` is run.
 - `timer_output`: the screen that's focused when the block starts (the default), or every screen.
 
 ## Requirements

@@ -15,7 +15,7 @@
     },
     "timer_corner": {
       "label": "Timer corner",
-      "description": "Which corner of the screen the timer sits in.",
+      "description": "Which corner of the screen the timer sits in, until you move it somewhere else.",
       "top_left": "Top left",
       "top_right": "Top right",
       "bottom_left": "Bottom left",
@@ -109,5 +109,10 @@
     "left": "left",
     "of": "of {total}",
     "due": "Due {due}"
+  },
+  "mover": {
+    "hint": "Click where the timer should go, or pick a spot",
+    "reset": "Back to the corner",
+    "cancel": "Cancel"
   }
 }

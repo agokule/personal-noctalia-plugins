@@ -19,7 +19,11 @@
 --
 -- The timer is a [[layer]] this service shows while a block is going on, in the
 -- corner the settings pick. It ticks at each block's start and end to show and
--- hide it on time, and hides it while the panel is open.
+-- hide it on time, and hides it while the panel is open. The timer's move button
+-- sends "timer-move", and the service covers that screen with the mover layer
+-- until it sends where to put the timer down ("timer-place"), or "timer-cancel"
+-- or "timer-reset". Where it was put down is kept in timer-position.json until
+-- another corner is picked in the settings.
 --
 -- Attachments are handled here because the panel can't survive it: opening a
 -- file picker takes focus, and a panel is destroyed when it loses focus. So the
@@ -29,6 +33,7 @@
 --   noctalia msg plugin agokule/study-planner:service all export-calendar <path>
 --   noctalia msg plugin agokule/study-planner:service all replan [text]
 --   noctalia msg plugin agokule/study-planner:service all options "<model> <effort>"   ("default" for either)
+--   noctalia msg plugin agokule/study-planner:service all timer-reset   (back to its corner)
 
 local shared = require("./shared.luau")
 
@@ -363,7 +368,6 @@ end
 
 -- ── timer ───────────────────────────────────────────────────────────────────
 
-local TIMER_MARGIN = 16
 local CORNERS = {
   top_left = { "top", "left" },
   top_right = { "top", "right" },
@@ -372,16 +376,108 @@ local CORNERS = {
 }
 
 local timerShown = nil -- unknown after a reload, so the first sync shows or hides it either way
+local moving = nil -- whether the mover is up; unknown after a reload too
+-- Where the timer was put down after being moved, from timer-position.json:
+-- { corner, anchors, margins, clear }. `corner` is the timer_corner setting
+-- then, so picking a corner in the settings afterwards puts it back in a corner.
+-- `clear` keeps it clear of the bar: the mover's spot buttons set it, while a
+-- spot clicked on the screen is measured from the screen's edges.
+local position = nil
 
--- Puts the timer in the corner and on the screen the settings ask for.
-local function placeTimer()
-  local anchors = CORNERS[noctalia.getConfig("timer_corner") or ""] or CORNERS.bottom_right
-  local margins = {}
-  for _, side in ipairs(anchors) do
-    margins[side] = TIMER_MARGIN
+local function positionPath(): string
+  return dataDir() .. "/timer-position.json"
+end
+
+local AXES = { top = "vertical", bottom = "vertical", left = "horizontal", right = "horizontal" }
+
+-- A position as the mover sends it, or nil when it isn't one: up to one of
+-- "top"/"bottom" and one of "left"/"right" to anchor to, with a margin for each.
+-- Two make a corner, one the middle of that edge, and none the middle of the screen.
+local function checkPosition(anchors, margins, clear)
+  if type(anchors) ~= "table" or type(margins) ~= "table" then
+    return nil
   end
-  local output = noctalia.getConfig("timer_output") == "all" and "all" or "focused"
-  noctalia.layer.configure(shared.TIMER_ID, { anchors = anchors, margins = margins, output = output })
+  local out = { anchors = {}, margins = {}, clear = clear == true }
+  local seen = {}
+  for _, side in ipairs(anchors) do
+    local axis = AXES[side]
+    local margin = tonumber(margins[side])
+    if axis == nil or seen[axis] or margin == nil then
+      return nil
+    end
+    seen[axis] = true
+    table.insert(out.anchors, side)
+    out.margins[side] = math.max(0, math.floor(margin))
+  end
+  return out
+end
+
+local function loadPosition()
+  local raw = noctalia.readFile(positionPath())
+  local saved = raw and noctalia.json.decode(raw)
+  if type(saved) == "table" then
+    position = checkPosition(saved.anchors, saved.margins, saved.clear)
+    if position ~= nil then
+      position.corner = saved.corner
+    end
+  end
+end
+
+-- Keeps `new` in timer-position.json, or forgets the position with nil.
+local function savePosition(new)
+  position = new
+  if new == nil then
+    noctalia.removeFile(positionPath())
+    return
+  end
+  local text, err = noctalia.json.encode(new)
+  if text == nil then
+    noctalia.log(`study-planner: can't encode the timer's position: {err}`)
+    return
+  end
+  noctalia.mkdirAll(dataDir())
+  local ok, werr = noctalia.writeFile(positionPath(), text)
+  if not ok then
+    noctalia.log(`study-planner: can't write {positionPath()}: {werr}`)
+  end
+end
+
+-- Puts the timer where it was moved to, or else in the corner the settings
+-- pick, on the screen they pick.
+local function placeTimer()
+  local corner = noctalia.getConfig("timer_corner") or "bottom_right"
+  if position ~= nil and position.corner ~= corner then
+    savePosition(nil) -- another corner was picked in the settings since it was moved
+  end
+  local props = { output = noctalia.getConfig("timer_output") == "all" and "all" or "focused" }
+  if position ~= nil then
+    props.anchors = position.anchors
+    props.margins = position.margins
+    -- A spot clicked on the screen is measured from its edges, so it may be over the bar.
+    props.exclusiveZone = if position.clear then 0 else -1
+  else
+    props.anchors = CORNERS[corner] or CORNERS.bottom_right
+    props.margins = shared.spotMargins(props.anchors)
+    props.exclusiveZone = 0 -- clear of the bar
+  end
+  noctalia.layer.configure(shared.TIMER_ID, props)
+end
+
+-- Covers the timer's screen with the mover, to put the timer down somewhere else.
+local function startMove(output: string)
+  if timerShown ~= true then
+    return
+  end
+  moving = true
+  noctalia.layer.configure(shared.MOVER_ID, { output = output ~= "" and output or "focused" })
+  noctalia.layer.show(shared.MOVER_ID)
+end
+
+local function endMove()
+  if moving ~= false then
+    moving = false
+    noctalia.layer.hide(shared.MOVER_ID)
+  end
 end
 
 -- Shows the timer while a block is going on, unless it's turned off or the
@@ -399,6 +495,7 @@ local function syncTimer()
     noctalia.layer.show(shared.TIMER_ID)
   else
     noctalia.layer.hide(shared.TIMER_ID)
+    endMove()
   end
 end
 
@@ -571,6 +668,22 @@ noctalia.state.watch(shared.KEY_COMMAND, function(command)
       command.compose == true)
   elseif command.action == "clear-note" then
     publishCompose(nil)
+  elseif command.action == "timer-move" then
+    startMove(tostring(command.output or ""))
+  elseif command.action == "timer-place" then
+    local new = checkPosition(command.anchors, command.margins, command.clear)
+    if new ~= nil then
+      new.corner = noctalia.getConfig("timer_corner") or "bottom_right"
+      savePosition(new)
+      placeTimer()
+    end
+    endMove()
+  elseif command.action == "timer-cancel" then
+    endMove()
+  elseif command.action == "timer-reset" then
+    savePosition(nil)
+    placeTimer()
+    endMove()
   elseif running ~= nil then
     return -- the panel's box is off during a run
   elseif command.action == "pick" then
@@ -601,6 +714,9 @@ function onIpc(event, payload)
     startRun(noctalia.string.trim(payload or ""), true, `r{math.floor(noctalia.nowMs())}`, false)
   elseif event == "reload" then
     reloadPlan(true)
+  elseif event == "timer-reset" then
+    savePosition(nil)
+    placeTimer()
   elseif event == "options" then
     local model, effort = (payload or ""):match("^%s*(%S+)%s+(%S+)%s*$")
     model = model == "default" and "" or model
@@ -662,6 +778,7 @@ if noctalia.state.get(shared.KEY_COMPOSE) == nil then
   publishCompose(nil)
 end
 loadOptions()
+loadPosition()
 reloadPlan(true)
 syncTimer()
 tick()
