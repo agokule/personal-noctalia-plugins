@@ -27,7 +27,13 @@ to the plugin store, so the store's submission rules (see "Publishing" below) ar
   the `timer` layer (`timer.luau`) in a corner, above every window; it ticks at each block's start and end to show and
   hide it on time, hides it while the panel is open, and moves it with `noctalia.layer.configure` from the
   `timer_corner`/`timer_output` settings. A settings change or a service reload republishes the plan from the file, so
-  test blocks faked into the `plan` state key don't survive either.
+  test blocks faked into the `plan` state key don't survive either. The timer's card is built in `timer_view.luau`,
+  shared with the `mover` layer: the timer's move button has the service show `mover` over that screen
+  (`exclusive_zone = -1`), a see-through `ui.graph` there reports the pointer, a copy of the card follows it, and a
+  click sends `timer-place` with anchors and margins from the nearest screen corner. The mover's grid of spot buttons
+  sends anchors too, two for a corner, one for the middle of an edge and none for the center, with `clear = true`.
+  The service keeps the position in `timer-position.json` (with the corner setting at the time, so picking a corner
+  later wins) and applies it with `exclusiveZone = -1`, or `0` (clear of the bar) when `clear`.
 - `day-view/` (`agokule/day-view`) — noctalia's calendars (`noctalia.calendarEvents()`) as an Apple Calendar-style
   day view, as a panel (`panel`, the whole day in a `ui.scroll`) and a desktop widget (`day`, a fixed window of hours
   starting an hour before now). No service: each entry reads the events itself. The pure parts are in `lib/`
@@ -244,7 +250,10 @@ unchanged tree is cheap. Give list children a stable `key`.
   - Siblings with `flexGrow = 1` and no width do split a row evenly, even with labels of different lengths in them.
   - A label inside a `row` overflows instead of ellipsizing; one stretched across a column respects `maxLines`.
 - **Layers** are created on `noctalia.layer.show(id)` and destroyed, runtime and all, on `hide`, so keep anything
-  that must outlive a hide in state. `update()` with `noctalia.setUpdateInterval` works in a layer. With `width` and
+  that must outlive a hide in state. A layer can't be dragged: the compositor never moves one, and nothing but
+  `ui.pixelStream` (which needs a frame-streaming companion process) reports a held button. Move one by changing its
+  `margins` with `configure`; a full-screen layer with a `ui.graph` filling it gets the pointer's position (the graph
+  takes no clicks, so they reach an enclosing `onClick`). `update()` with `noctalia.setUpdateInterval` works in a layer. With `width` and
   `height` 0 and a corner anchor, the surface sizes to its tree and resizes when the tree does. With exclusive zone 0
   it stays out of the bar's reserved space. Manifest keys and `configure` are in `noctalia.d.luau` (`LayerProps`).
 - **Desktop widgets** can't type, so anything that needs a text field opens a panel (`timer` and `quill` both do
