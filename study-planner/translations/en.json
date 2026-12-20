@@ -107,7 +107,7 @@
   },
   "timer": {
     "left": "left",
-    "spent": "so far",
+    "of": "of {total}",
     "due": "Due {due}"
   }
 }

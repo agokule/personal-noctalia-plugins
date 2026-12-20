@@ -16,7 +16,7 @@ how you talk to the planner.
   you said don't apply to you and what it remembers, and a box to tell it what changed. Open it with
   `noctalia msg panel-toggle agokule/study-planner:panel`.
 - `timer`: a small square in a corner of the screen while a block is going on, with what to work on, its notes and
-  due date, the time left and the time it has gone on so far. It sits above every window, fullscreen ones included,
+  due date, and a ring that fills up as the block goes on, with the time left and the block's length in it. It sits above every window, fullscreen ones included,
   and goes away when the block ends. Clicking it opens the panel (it hides while the panel is open), and its button
   shrinks it to just the time left until the next block starts.
 - `launcher`: `/study <what changed>` asks for a new plan and shows the result as a notification. `/study` on its
