@@ -18,8 +18,9 @@ how you talk to the planner.
 - `timer`: a small square in a corner of the screen while a block is going on, with what to work on, its notes and
   due date, and a ring that fills up as the block goes on, with the time left and the block's length in it. It sits
   above every window, fullscreen ones included, and goes away when the block ends. Clicking it opens the panel (it
-  hides while the panel is open). The button in its bottom right corner shrinks it to just the time left until the
-  next block starts, and the one in its bottom left picks it up to move it.
+  hides while the panel is open). The check mark says you finished the block's work early (see Usage). The button in
+  its bottom right corner shrinks it to just the time left until the next block starts, and the one in its bottom left
+  picks it up to move it.
 - `mover`: covers the timer's screen while it's being moved. A copy of the timer follows the pointer, and a click
   puts the timer down there. It's pick up and put down rather than press and drag, because a layer can't follow a
   held button. The three-by-three grid of arrows along the top puts it in a corner, the middle of an edge, or the
@@ -51,6 +52,11 @@ check always uses the script's own model.
 The panel can be closed at any time, since it's destroyed as soon as it loses focus. The message and its files stay
 until they're sent, and come back if the planner fails. `Attach` closes the panel and reopens it after the picker.
 
+When you finish a block's work before its time is up, press the check mark on the timer. The timer goes away, and
+after ten seconds, in which the notification's `Undo` brings it back, the planner is told to count the whole block as
+done. If the planner is busy, it's told afterwards. If it fails, the report goes with your next request. Telling the
+planner in words that you finished the block going on also makes the timer go away.
+
 The refresh button replans without a message. The daily email check also replans, but only when a deadline was
 added, moved or removed, a block now overlaps something, or ActivityWatch shows the work done on a task is off
 from the plan.
@@ -61,6 +67,7 @@ From a shell:
 noctalia msg plugin agokule/study-planner:service all replan "I have a dentist appointment Friday at 4"
 noctalia msg plugin agokule/study-planner:service all export-calendar /path/to/copy.json
 noctalia msg plugin agokule/study-planner:service all options "opus high"   # or "default default"
+noctalia msg plugin agokule/study-planner:service all done                  # the check mark on the timer
 ```
 
 `export-calendar` writes noctalia's events from a week ago to five weeks ahead as JSON. The script deletes its copy

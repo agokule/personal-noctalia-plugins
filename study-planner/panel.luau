@@ -170,8 +170,8 @@ local function statusCard(plan, status)
     if #using > 0 then
       table.insert(children, smallLabel(table.concat(using, " · "), "primary", "running-options"))
     end
-    if type(status.text) == "string" and status.text ~= "" then
-      table.insert(children, smallLabel(tr("status.waiting_text", { text = status.text }), nil, "running-text"))
+    if type(status.request) == "string" and status.request ~= "" then
+      table.insert(children, smallLabel(tr("status.waiting_text", { text = status.request }), nil, "running-text"))
     end
     if type(status.attachments) == "table" and #status.attachments > 0 then
       local names = {}

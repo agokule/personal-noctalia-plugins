@@ -5,9 +5,10 @@
 -- can't be covered up. The service shows it when a block starts and hides it
 -- when the block ends or the panel opens.
 --
--- Clicking it opens the panel. Its buttons pick it up to move it (see
--- mover.luau), and shrink it to just the time left until the next block starts.
--- The card itself is in timer_view.luau.
+-- Clicking it opens the panel. Its buttons mark the block as done, when the work
+-- took less time than planned, pick it up to move it (see mover.luau), and shrink
+-- it to just the time left until the next block starts. The card itself is in
+-- timer_view.luau.
 
 local shared = require("./shared.luau")
 local view = require("./timer_view.luau")
@@ -32,6 +33,9 @@ local function render()
   layer.render(view.card(block, now, {
     open = function()
       noctalia.togglePanel(shared.PANEL_ID)
+    end,
+    done = function()
+      shared.finishBlock(block.uid)
     end,
     move = function()
       shared.moveTimer(layer.outputName() or "")

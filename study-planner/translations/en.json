@@ -114,5 +114,14 @@
     "hint": "Click where the timer should go, or pick a spot",
     "reset": "Back to the corner",
     "cancel": "Cancel"
+  },
+  "done": {
+    "marked": "Marked as done",
+    "marked_body": "{title}. The planner will be told in a few seconds.",
+    "undo": "Undo",
+    "too_late": "Too late to undo",
+    "too_late_body": "The planner already knows. If it isn't done, tell it so in the panel.",
+    "untold": "It still has to be told what you finished early. That goes with your next request.",
+    "report": "I finished the work for my {date} {time} block, “{title}”, early, at {finished}. Count the whole block as done."
   }
 }

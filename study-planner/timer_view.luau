@@ -46,7 +46,7 @@ function M.times(block, now: number): (number, number)
 end
 
 -- A glyph button, or just its glyph where nothing should take the click.
-local function iconButton(key: string, glyph: string, onClick: (() -> ())?)
+local function iconButton(key: string, glyph: string, variant: string, onClick: (() -> ())?)
   if onClick == nil then
     return ui.column({ key = key, width = BUTTON, height = BUTTON, align = "center", justify = "center" }, {
       ui.glyph({ name = glyph, size = 13, color = "on_surface" }),
@@ -55,7 +55,7 @@ local function iconButton(key: string, glyph: string, onClick: (() -> ())?)
   return ui.button({
     key = key,
     glyph = glyph,
-    variant = "ghost",
+    variant = variant,
     width = BUTTON,
     height = BUTTON,
     glyphSize = 13,
@@ -108,7 +108,7 @@ local function ring(block, left: number, progress: number)
   })
 end
 
--- The whole card. `actions` = { open, move, shrink } are its clicks; without
+-- The whole card. `actions` = { open, done, move, shrink } are its clicks; without
 -- them nothing in it takes a click, for the copy under the pointer.
 function M.card(block, now: number, actions)
   local left, progress = M.times(block, now)
@@ -133,13 +133,17 @@ function M.card(block, now: number, actions)
       maxLines = 2 }))
   end
 
-  -- The ring, with the move button in the bottom left corner and shrink in the right.
+  -- The ring, with the move button in the bottom left corner and shrink in the
+  -- right. Done is above shrink, as far from it as fits.
   local middle = ui.row({ key = "middle", align = "end" }, {
-    iconButton("move", "arrows-move", actions and actions.move),
+    iconButton("move", "arrows-move", "ghost", actions and actions.move),
     ui.spacer({ key = "left", flexGrow = 1 }),
     ring(block, left, progress),
     ui.spacer({ key = "right", flexGrow = 1 }),
-    iconButton("shrink", "arrows-minimize", actions and actions.shrink),
+    ui.column({ key = "right-buttons", width = BUTTON, height = RING, justify = "space_between" }, {
+      iconButton("done", "check", "primary", actions and actions.done),
+      iconButton("shrink", "arrows-minimize", "ghost", actions and actions.shrink),
+    }),
   })
 
   return ui.column({

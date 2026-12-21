@@ -30,6 +30,9 @@ M.KEY_OPTIONS = "options"
 -- The uid of the block whose timer was shrunk to just the time left. The next
 -- block opens full size again.
 M.KEY_TIMER_SMALL = "timer_small"
+-- The blocks marked done on the timer before they were over: { [uid] = true }.
+-- The service owns it.
+M.KEY_DONE = "done_blocks"
 
 M.MODELS = { "", "fable", "opus", "sonnet", "haiku" } -- claude --model aliases
 M.EFFORTS = { "", "low", "medium", "high", "xhigh", "max" } -- claude --effort levels
@@ -69,6 +72,12 @@ end
 
 function M.clearNote()
   command({ action = "clear-note" })
+end
+
+-- Marks a block that's still going on as done. The service hides the timer and
+-- tells the planner.
+function M.finishBlock(uid: string)
+  command({ action = "done", uid = uid })
 end
 
 -- Picks the timer up, to put it down somewhere else on `output` (its connector).
@@ -141,15 +150,20 @@ function M.dayLabel(date: string, label: string): string
   return label
 end
 
--- Upcoming (and in-progress) blocks of a published plan, in order.
+-- Upcoming (and in-progress) blocks of a published plan, in order. A block
+-- finished early isn't one: marked done on the timer, or in the plan already
+-- because the planner was told in words.
 function M.upcomingBlocks(plan): { any }
   local out = {}
   if type(plan) ~= "table" or type(plan.blocks) ~= "table" then
     return out
   end
   local now = noctalia.nowMs()
+  local done = noctalia.state.get(M.KEY_DONE)
+  done = type(done) == "table" and done or {}
   for _, block in ipairs(plan.blocks) do
-    if type(block) == "table" and type(block.end_ms) == "number" and block.end_ms > now and not block.missed then
+    if type(block) == "table" and type(block.end_ms) == "number" and block.end_ms > now and not block.missed
+      and block.status ~= "done" and not done[block.uid] then
       table.insert(out, block)
     end
   end

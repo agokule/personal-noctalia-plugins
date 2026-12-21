@@ -16,6 +16,7 @@
 --   draft, compose  the message being written in the panel, and its attachments
 --   options  { model, effort } to plan with, set by the panel and saved to options.json here
 --   timer_small  the uid of the block whose timer was shrunk, set by the timer
+--   done_blocks  the blocks marked done on the timer, { [uid] = true }
 --
 -- The timer is a [[layer]] this service shows while a block is going on, in the
 -- corner the settings pick. It ticks at each block's start and end to show and
@@ -24,6 +25,11 @@
 -- until it sends where to put the timer down ("timer-place"), or "timer-cancel"
 -- or "timer-reset". Where it was put down is kept in timer-position.json until
 -- another corner is picked in the settings.
+--
+-- The timer's done button sends "done": the block leaves the timer and the panel
+-- right away, and a run tells the planner once the time to undo it is over. The
+-- blocks marked done are kept in done-blocks.json, so one that couldn't be told
+-- goes with the next request instead of getting lost.
 --
 -- Attachments are handled here because the panel can't survive it: opening a
 -- file picker takes focus, and a panel is destroyed when it loses focus. So the
@@ -34,6 +40,7 @@
 --   noctalia msg plugin agokule/study-planner:service all replan [text]
 --   noctalia msg plugin agokule/study-planner:service all options "<model> <effort>"   ("default" for either)
 --   noctalia msg plugin agokule/study-planner:service all timer-reset   (back to its corner)
+--   noctalia msg plugin agokule/study-planner:service all done   (marks the block going on as done)
 
 local shared = require("./shared.luau")
 
@@ -42,6 +49,7 @@ local EXPORT_PAST_MS = 8 * DAY_MS -- the planner looks back a week
 local EXPORT_AHEAD_MS = 35 * DAY_MS -- and four weeks ahead, for deadlines
 local EXPORT_WAIT_MS = 90000 -- how long to wait for noctalia's first calendar sync
 local RUN_TIMEOUT_MS = 20 * 60000 -- the planner can wait 5 minutes for the email check's lock
+local UNDO_MS = 10000 -- how long a block marked done can be undone before the planner is told
 local FAST_TICK_MS = 2000
 local SLOW_TICK_MS = 15000
 local MAX_ATTACHMENTS = 8 -- school/attachments.py has the same limits
@@ -55,7 +63,11 @@ local PICKER_EXTENSIONS = { "png", "jpg", "jpeg", "webp", "gif", "bmp", "tif", "
   "md", "csv", "ics", "html" }
 
 local pendingExports = {} -- { path, deadline }
-local running = nil -- { requestId, text, notify, startedMs, calendarPath, gone }
+local running = nil -- { requestId, text, reports, notify, startedMs, calendarPath, gone }
+-- Blocks marked done on the timer, by uid, from done-blocks.json: { title, date,
+-- time, finished, endMs, sendAt, told, failed }. The planner is told at `sendAt`,
+-- or with the next request once telling it has `failed`.
+local doneBlocks = {}
 local planMtime = nil
 local checkingProcess = false
 local picking = false
@@ -72,13 +84,18 @@ local function dataDir(): string
 end
 
 -- Ticks fast during a run, and also right when a block starts or ends, so the
--- timer comes and goes on time.
+-- timer comes and goes on time, and when the planner is to be told of a done one.
 local function tick()
   local now = noctalia.nowMs()
   local interval = (running ~= nil or #pendingExports > 0) and FAST_TICK_MS or SLOW_TICK_MS
   local change = shared.nextChange(noctalia.state.get(shared.KEY_PLAN), now)
   if change ~= nil then
     interval = math.clamp(change - now + 50, 250, interval)
+  end
+  for _, entry in pairs(doneBlocks) do
+    if running == nil and not entry.told and not entry.failed then
+      interval = math.clamp(entry.sendAt - now + 50, 250, interval)
+    end
   end
   noctalia.setUpdateInterval(interval)
 end
@@ -499,6 +516,113 @@ local function syncTimer()
   end
 end
 
+-- ── done blocks ─────────────────────────────────────────────────────────────
+
+local function donePath(): string
+  return dataDir() .. "/done-blocks.json"
+end
+
+-- Publishes the done blocks and keeps them in done-blocks.json, without those
+-- that are over and that the planner knows about.
+local function saveDone()
+  local now = noctalia.nowMs()
+  local uids, kept = {}, {}
+  for uid, entry in pairs(doneBlocks) do
+    if not entry.told or entry.endMs > now then
+      kept[uid] = entry
+      uids[uid] = true
+    end
+  end
+  doneBlocks = kept
+  noctalia.state.set(shared.KEY_DONE, uids)
+  if next(kept) == nil then
+    noctalia.removeFile(donePath())
+    return
+  end
+  local text, err = noctalia.json.encode(kept)
+  if text == nil then
+    noctalia.log(`study-planner: can't encode the done blocks: {err}`)
+    return
+  end
+  noctalia.mkdirAll(dataDir())
+  local ok, werr = noctalia.writeFile(donePath(), text)
+  if not ok then
+    noctalia.log(`study-planner: can't write {donePath()}: {werr}`)
+  end
+end
+
+local function loadDone()
+  local raw = noctalia.readFile(donePath())
+  local saved = raw and noctalia.json.decode(raw)
+  for uid, entry in pairs(type(saved) == "table" and saved or {}) do
+    if type(entry) == "table" and type(entry.endMs) == "number" and type(entry.sendAt) == "number" then
+      doneBlocks[uid] = entry
+    end
+  end
+  saveDone()
+end
+
+-- Marks a block that's going on as done, with a notification to undo it.
+local function markDone(uid: string)
+  local now = noctalia.nowMs()
+  local block = shared.currentBlock(noctalia.state.get(shared.KEY_PLAN), now)
+  if block == nil or block.uid ~= uid then
+    return -- over, or marked already
+  end
+  doneBlocks[uid] = {
+    title = block.title,
+    date = block.date,
+    time = block.time,
+    finished = noctalia.formatTime("%H:%M", now // 1000),
+    endMs = block.end_ms,
+    -- The planner works in whole minutes, and a block only counts as started from the minute after.
+    sendAt = math.max(now + UNDO_MS, block.start_ms + 61000),
+    told = false,
+    failed = false,
+  }
+  saveDone()
+  syncTimer()
+  tick()
+  noctalia.notify(tr("done.marked"), tr("done.marked_body", { title = block.title }), {
+    actions = { { id = "undo", label = tr("done.undo") } },
+    onAction = "onDoneAction",
+    context = uid,
+  })
+end
+
+-- Brings a block marked done back, unless the planner has been told.
+local function undoDone(uid: string)
+  local entry = doneBlocks[uid]
+  if entry == nil then
+    return
+  end
+  if entry.told or (running ~= nil and table.find(running.reports, uid)) then
+    noctalia.notifyError(tr("done.too_late"), tr("done.too_late_body"))
+    return
+  end
+  doneBlocks[uid] = nil
+  saveDone()
+  syncTimer()
+  tick()
+end
+
+-- The done blocks the planner hasn't been told about: their uids, and what to say.
+local function untoldBlocks(): ({ string }, { string })
+  local uids, lines = {}, {}
+  for uid, entry in pairs(doneBlocks) do
+    if not entry.told then
+      table.insert(uids, uid)
+    end
+  end
+  table.sort(uids, function(a, b)
+    return doneBlocks[a].endMs < doneBlocks[b].endMs
+  end)
+  for _, uid in ipairs(uids) do
+    table.insert(lines, tr("done.report", doneBlocks[uid]))
+  end
+  return uids, lines
+end
+
 -- ── runs ────────────────────────────────────────────────────────────────────
 
 local function finish(ok: boolean, message: string)
@@ -507,6 +631,19 @@ local function finish(ok: boolean, message: string)
     return
   end
   running = nil
+  for _, uid in ipairs(run.reports) do
+    local entry = doneBlocks[uid]
+    if entry ~= nil then
+      entry.told = ok
+      entry.failed = not ok
+    end
+  end
+  if #run.reports > 0 then
+    saveDone()
+    if not ok then
+      message ..= "\n" .. tr("done.untold")
+    end
+  end
   tick()
   noctalia.removeFile(run.calendarPath) -- normally the planner already has
   if ok then
@@ -549,26 +686,33 @@ local function logTail(): string
   return table.concat(lines, "\n", math.max(1, #lines - 4))
 end
 
--- `fromCompose` sends the panel's message, with its attachments.
-local function startRun(text: string, notify: boolean, requestId: string, fromCompose: boolean)
+-- `fromCompose` sends the panel's message, with its attachments. Blocks marked
+-- done that the planner doesn't know about go in front of the message. Returns
+-- whether the planner started.
+local function startRun(text: string, notify: boolean, requestId: string, fromCompose: boolean): boolean
   if running ~= nil then
     noctalia.notifyError(tr("notify.failed"), tr("status.busy"))
-    return
+    return false
   end
   local dir = dataDir()
   noctalia.mkdirAll(dir)
   local calendarPath = `{dir}/calendar-{requestId}.json`
   if not writeCalendar(calendarPath, false) then
     noctalia.notifyError(tr("notify.failed"), tr("status.not_synced"))
-    return
+    return false
   end
   local script = noctalia.expandPath(noctalia.getConfig("script") or "~/.config/scripts/school_mail_events.py")
   -- sh only redirects the output to the log; every value is a separate argument.
   local argv = { "/bin/sh", "-c", 'exec "$@" >"$0" 2>&1', `{dir}/last-run.log`, script, "--plan",
     "--calendar", calendarPath, "--request-id", requestId }
+  local reports, lines = untoldBlocks()
   if text ~= "" then
+    table.insert(lines, text)
+  end
+  local request = table.concat(lines, "\n\n")
+  if request ~= "" then
     table.insert(argv, "--request")
-    table.insert(argv, text)
+    table.insert(argv, request)
   end
   local attachments = fromCompose and compose.attachments or {}
   for _, a in ipairs(attachments) do
@@ -587,11 +731,12 @@ local function startRun(text: string, notify: boolean, requestId: string, fromCo
   if not noctalia.runAsync(argv) then
     noctalia.removeFile(calendarPath)
     noctalia.notifyError(tr("notify.failed"), tr("status.no_start"))
-    return
+    return false
   end
   running = {
     requestId = requestId,
     text = text,
+    reports = reports,
     notify = notify,
     startedMs = noctalia.nowMs(),
     calendarPath = calendarPath,
@@ -603,6 +748,8 @@ local function startRun(text: string, notify: boolean, requestId: string, fromCo
     running = true,
     requestId = requestId,
     text = text,
+    request = request,
+    reports = reports,
     startedMs = running.startedMs,
     compose = fromCompose,
     attachments = attachments,
@@ -615,6 +762,26 @@ local function startRun(text: string, notify: boolean, requestId: string, fromCo
     publishCompose(nil)
   end
   tick()
+  return true
+end
+
+-- Tells the planner about blocks marked done, once they can't be undone anymore
+-- and it isn't busy.
+local function sendReports()
+  if running ~= nil then
+    return
+  end
+  local now = noctalia.nowMs()
+  local due = false
+  for _, entry in pairs(doneBlocks) do
+    due = due or (not entry.told and not entry.failed and entry.sendAt <= now)
+  end
+  if due and not startRun("", true, `r{math.floor(now)}`, false) then
+    for _, entry in pairs(doneBlocks) do
+      entry.failed = not entry.told
+    end
+    saveDone()
+  end
 end
 
 -- Finishes the run once the plan file carries its result, or once its process
@@ -668,6 +835,8 @@ noctalia.state.watch(shared.KEY_COMMAND, function(command)
       command.compose == true)
   elseif command.action == "clear-note" then
     publishCompose(nil)
+  elseif command.action == "done" then
+    markDone(tostring(command.uid))
   elseif command.action == "timer-move" then
     startMove(tostring(command.output or ""))
   elseif command.action == "timer-place" then
@@ -714,6 +883,11 @@ function onIpc(event, payload)
     startRun(noctalia.string.trim(payload or ""), true, `r{math.floor(noctalia.nowMs())}`, false)
   elseif event == "reload" then
     reloadPlan(true)
+  elseif event == "done" then
+    local block = shared.currentBlock(noctalia.state.get(shared.KEY_PLAN), noctalia.nowMs())
+    if block ~= nil then
+      markDone(block.uid)
+    end
   elseif event == "timer-reset" then
     savePosition(nil)
     placeTimer()
@@ -737,6 +911,12 @@ function onNotifyAction(id, context)
   end
 end
 
+function onDoneAction(id, uid)
+  if id == "undo" then
+    undoDone(tostring(uid))
+  end
+end
+
 function onConfigChanged()
   reloadPlan(true)
   timerShown = nil -- shows it again, in the corner and on the screen the settings now say
@@ -750,6 +930,7 @@ function update()
   end
   local plan = reloadPlan(false)
   checkRun(plan)
+  sendReports()
   syncTimer()
   tick()
 end
@@ -760,6 +941,7 @@ if type(status) == "table" and status.running and status.requestId then
   running = {
     requestId = status.requestId,
     text = status.text or "",
+    reports = status.reports or {},
     notify = true,
     startedMs = status.startedMs or noctalia.nowMs(),
     calendarPath = `{dataDir()}/calendar-{status.requestId}.json`,
@@ -779,6 +961,7 @@ if noctalia.state.get(shared.KEY_COMPOSE) == nil then
 end
 loadOptions()
 loadPosition()
+loadDone()
 reloadPlan(true)
 syncTimer()
 tick()
