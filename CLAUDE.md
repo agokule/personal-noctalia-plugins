@@ -33,7 +33,12 @@ to the plugin store, so the store's submission rules (see "Publishing" below) ar
   click sends `timer-place` with anchors and margins from the nearest screen corner. The mover's grid of spot buttons
   sends anchors too, two for a corner, one for the middle of an edge and none for the center, with `clear = true`.
   The service keeps the position in `timer-position.json` (with the corner setting at the time, so picking a corner
-  later wins) and applies it with `exclusiveZone = -1`, or `0` (clear of the bar) when `clear`.
+  later wins) and applies it with `exclusiveZone = -1`, or `0` (clear of the bar) when `clear`. The timer's check mark
+  sends `done`: the service puts the block in `done-blocks.json` and the `done_blocks` state key, which
+  `shared.upcomingBlocks` leaves out (the plan keeps a finished block until its end time), and after `UNDO_MS` starts a
+  run whose `--request` says so. `startRun` puts every untold block in front of whatever request goes next, so one that
+  failed isn't lost. To test this, point `planPath`, `donePath` and the script at stand-ins: a real run tells the
+  planner something false.
 - `day-view/` (`agokule/day-view`) — noctalia's calendars (`noctalia.calendarEvents()`) as an Apple Calendar-style
   day view, as a panel (`panel`, the whole day in a `ui.scroll`) and a desktop widget (`day`, a fixed window of hours
   starting an hour before now). No service: each entry reads the events itself. The pure parts are in `lib/`
