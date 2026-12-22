@@ -123,5 +123,15 @@
     "too_late_body": "The planner already knows. If it isn't done, tell it so in the panel.",
     "untold": "It still has to be told what you finished early. That goes with your next request.",
     "report": "I finished the work for my {date} {time} block, “{title}”, early, at {finished}. Count the whole block as done."
+  },
+  "start": {
+    "button": "Start now",
+    "tip": "Start this now, for {length}",
+    "started": "Started early",
+    "started_body": "{title}, until {until}.",
+    "waiting": "{titles} will wait until it's over.",
+    "too_late_body": "The plan already has it at its new time. If you aren't doing it after all, tell the planner in the panel.",
+    "failed": "Couldn't start the block",
+    "busy": "Another block is still being started. Try again in a moment."
   }
 }

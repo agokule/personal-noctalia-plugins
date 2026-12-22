@@ -17,6 +17,7 @@
 --   options  { model, effort } to plan with, set by the panel and saved to options.json here
 --   timer_small  the uid of the block whose timer was shrunk, set by the timer
 --   done_blocks  the blocks marked done on the timer, { [uid] = true }
+--   started  the block just started early, until the plan has it at its new time
 --
 -- The timer is a [[layer]] this service shows while a block is going on, in the
 -- corner the settings pick. It ticks at each block's start and end to show and
@@ -31,6 +32,12 @@
 -- blocks marked done are kept in done-blocks.json, so one that couldn't be told
 -- goes with the next request instead of getting lost.
 --
+-- A block's start button sends "start": the block goes on from now for its whole
+-- length right away, and once the time to undo it is over, the script moves it in
+-- the plan (--start-block, which doesn't ask Claude, so it only takes seconds).
+-- Blocks in its way wait until it's over. The script also has the block checked
+-- against ActivityWatch when it ends, so nothing here has to.
+--
 -- Attachments are handled here because the panel can't survive it: opening a
 -- file picker takes focus, and a panel is destroyed when it loses focus. So the
 -- panel closes, the service waits for the picker, and then reopens the panel.
@@ -41,6 +48,7 @@
 --   noctalia msg plugin agokule/study-planner:service all options "<model> <effort>"   ("default" for either)
 --   noctalia msg plugin agokule/study-planner:service all timer-reset   (back to its corner)
 --   noctalia msg plugin agokule/study-planner:service all done   (marks the block going on as done)
+--   noctalia msg plugin agokule/study-planner:service all start [uid]   (starts a block early, or the next one)
 
 local shared = require("./shared.luau")
 
@@ -49,7 +57,7 @@ local EXPORT_PAST_MS = 8 * DAY_MS -- the planner looks back a week
 local EXPORT_AHEAD_MS = 35 * DAY_MS -- and four weeks ahead, for deadlines
 local EXPORT_WAIT_MS = 90000 -- how long to wait for noctalia's first calendar sync
 local RUN_TIMEOUT_MS = 20 * 60000 -- the planner can wait 5 minutes for the email check's lock
-local UNDO_MS = 10000 -- how long a block marked done can be undone before the planner is told
+local UNDO_MS = 10000 -- how long marking a block done or starting it can be undone before the planner is told
 local FAST_TICK_MS = 2000
 local SLOW_TICK_MS = 15000
 local MAX_ATTACHMENTS = 8 -- school/attachments.py has the same limits
@@ -68,6 +76,7 @@ local running = nil -- { requestId, text, reports, notify, startedMs, calendarPa
 -- time, finished, endMs, sendAt, told, failed }. The planner is told at `sendAt`,
 -- or with the next request once telling it has `failed`.
 local doneBlocks = {}
+local starting = nil -- the block just started early (shared.KEY_STARTED)
 local planMtime = nil
 local checkingProcess = false
 local picking = false
@@ -84,7 +93,8 @@ local function dataDir(): string
 end
 
 -- Ticks fast during a run, and also right when a block starts or ends, so the
--- timer comes and goes on time, and when the planner is to be told of a done one.
+-- timer comes and goes on time, and when the planner is to be told of one that was
+-- marked done or started early.
 local function tick()
   local now = noctalia.nowMs()
   local interval = (running ~= nil or #pendingExports > 0) and FAST_TICK_MS or SLOW_TICK_MS
@@ -93,9 +103,12 @@ local function tick()
     interval = math.clamp(change - now + 50, 250, interval)
   end
   for _, entry in pairs(doneBlocks) do
-    if running == nil and not entry.told and not entry.failed then
+    if running == nil and starting == nil and not entry.told and not entry.failed then
       interval = math.clamp(entry.sendAt - now + 50, 250, interval)
     end
+  end
+  if starting ~= nil and not starting.sent then
+    interval = math.clamp(starting.sendAt - now + 50, 250, interval)
   end
   noctalia.setUpdateInterval(interval)
 end
@@ -623,6 +636,114 @@ local function untoldBlocks(): ({ string }, { string })
   return uids, lines
 end
 
+-- ── starting a block early ──────────────────────────────────────────────────
+
+local function setStarting(new)
+  starting = new
+  noctalia.state.set(shared.KEY_STARTED, new)
+  syncTimer()
+  tick()
+end
+
+-- Starts a block before its time, with a notification to undo it.
+local function startBlock(uid: string)
+  if starting ~= nil then
+    if starting.block.uid == uid then
+      return
+    elseif starting.sent then
+      noctalia.notifyError(tr("start.failed"), tr("start.busy"))
+      return
+    end
+    setStarting(nil) -- changed their mind before the plan did
+  end
+  local now = noctalia.nowMs()
+  local block = nil
+  local upcoming = shared.upcomingBlocks(noctalia.state.get(shared.KEY_PLAN))
+  for _, b in ipairs(upcoming) do
+    if b.uid == uid and b.start_ms > now then
+      block = b
+    end
+  end
+  if block == nil then
+    return -- it has started by itself, or the plan changed
+  end
+  local start = now - now % 60000 -- the plan is in whole minutes
+  local moved = shared.movedBlock(block, start)
+  setStarting({
+    block = moved,
+    start = noctalia.formatTime("%Y-%m-%dT%H:%M", start // 1000),
+    sendAt = now + UNDO_MS,
+    sent = false,
+  })
+  -- What it gets in the way of: blocks that aren't where they were anymore.
+  local left = {}
+  for _, b in ipairs(shared.upcomingBlocks(noctalia.state.get(shared.KEY_PLAN))) do
+    left[b.uid] = b.start_ms
+  end
+  local waiting = {}
+  for _, b in ipairs(upcoming) do
+    if b.uid ~= uid and left[b.uid] ~= b.start_ms then
+      table.insert(waiting, `“{b.title}”`)
+    end
+  end
+  local body = tr("start.started_body", { title = moved.title,
+    ["until"] = noctalia.formatTime("%H:%M", moved.end_ms // 1000) })
+  if #waiting > 0 then
+    body ..= "\n" .. tr("start.waiting", { titles = table.concat(waiting, ", ") })
+  end
+  noctalia.notify(tr("start.started"), body, {
+    actions = { { id = "undo", label = tr("done.undo") } },
+    onAction = "onStartAction",
+    context = uid,
+  })
+end
+
+-- Has the script move the block in the plan, once it can't be undone anymore. It
+-- waits for a run that's going on, for up to five minutes.
+local function sendStarted()
+  local this = starting
+  if this == nil or this.sent or noctalia.nowMs() < this.sendAt then
+    return
+  end
+  local done = {}
+  for uid in pairs(doneBlocks) do
+    table.insert(done, uid)
+  end
+  local request = noctalia.json.encode({ uid = this.block.uid, task = this.block.task, start = this.start, done = done })
+  local script = noctalia.expandPath(noctalia.getConfig("script") or "~/.config/scripts/school_mail_events.py")
+  local last = ""
+  this.sent = true
+  setStarting(this)
+  -- runStream, since runAsync would kill it after a minute.
+  local ok = noctalia.runStream(`{shellQuote(script)} --start-block {shellQuote(request)} 2>&1; echo "@exit $?"`,
+    function(line)
+      local code = line:match("^@exit (%d+)$")
+      if code == nil then
+        last = line
+        return
+      end
+      reloadPlan(true)
+      setStarting(nil)
+      if code ~= "0" then
+        noctalia.log(`study-planner: --start-block failed: {last}`)
+        noctalia.notifyError(tr("start.failed"), (last:gsub("^school%-mail%-events: ", "")))
+      end
+    end)
+  if not ok then
+    setStarting(nil)
+    noctalia.notifyError(tr("start.failed"), tr("status.no_start"))
+  end
+end
+
+-- Puts a block started early back where it was, unless the plan has it already.
+local function undoStart(uid: string)
+  if starting ~= nil and starting.block.uid == uid and not starting.sent then
+    setStarting(nil)
+  else
+    noctalia.notifyError(tr("done.too_late"), tr("start.too_late_body"))
+  end
+end
+
 -- ── runs ────────────────────────────────────────────────────────────────────
 
 local function finish(ok: boolean, message: string)
@@ -766,9 +887,9 @@ local function startRun(text: string, notify: boolean, requestId: string, fromCo
 end
 
 -- Tells the planner about blocks marked done, once they can't be undone anymore
--- and it isn't busy.
+-- and it isn't busy. One started early has to be in the plan first.
 local function sendReports()
-  if running ~= nil then
+  if running ~= nil or starting ~= nil then
     return
   end
   local now = noctalia.nowMs()
@@ -837,6 +958,8 @@ noctalia.state.watch(shared.KEY_COMMAND, function(command)
     publishCompose(nil)
   elseif command.action == "done" then
     markDone(tostring(command.uid))
+  elseif command.action == "start" then
+    startBlock(tostring(command.uid))
   elseif command.action == "timer-move" then
     startMove(tostring(command.output or ""))
   elseif command.action == "timer-place" then
@@ -888,6 +1011,14 @@ function onIpc(event, payload)
     if block ~= nil then
       markDone(block.uid)
     end
+  elseif event == "start" then
+    local uid = noctalia.string.trim(payload or "")
+    for _, block in ipairs(shared.upcomingBlocks(noctalia.state.get(shared.KEY_PLAN))) do
+      if uid == "" and block.start_ms > noctalia.nowMs() then
+        uid = block.uid
+      end
+    end
+    startBlock(uid)
   elseif event == "timer-reset" then
     savePosition(nil)
     placeTimer()
@@ -917,6 +1048,12 @@ function onDoneAction(id, uid)
   end
 end
 
+function onStartAction(id, uid)
+  if id == "undo" then
+    undoStart(tostring(uid))
+  end
+end
+
 function onConfigChanged()
   reloadPlan(true)
   timerShown = nil -- shows it again, in the corner and on the screen the settings now say
@@ -930,6 +1067,7 @@ function update()
   end
   local plan = reloadPlan(false)
   checkRun(plan)
+  sendStarted()
   sendReports()
   syncTimer()
   tick()
@@ -962,6 +1100,12 @@ end
 loadOptions()
 loadPosition()
 loadDone()
+-- A block that was being started when this script reloaded. The planner script may not
+-- have heard of it, and telling it twice does no harm.
+starting = noctalia.state.get(shared.KEY_STARTED)
+if starting ~= nil then
+  starting.sent = false
+end
 reloadPlan(true)
 syncTimer()
 tick()

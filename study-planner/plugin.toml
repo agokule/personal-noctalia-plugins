@@ -1,6 +1,6 @@
 id = "agokule/study-planner"
 name = "Study Planner"
-version = "0.6.0"
+version = "0.7.0"
 plugin_api = 56 # notification buttons; calendarEvents needs 37, layers 36, argv runAsync 24, require 22
 author = "agokule"
 license = "MIT"

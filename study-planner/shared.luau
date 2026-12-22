@@ -33,6 +33,11 @@ M.KEY_TIMER_SMALL = "timer_small"
 -- The blocks marked done on the timer before they were over: { [uid] = true }.
 -- The service owns it.
 M.KEY_DONE = "done_blocks"
+-- The block that was just started early, until the plan has it at its new time:
+-- { block, start, sendAt, sent }, `block` being the block as moved. It shows at
+-- once this way, while the script takes a few seconds, or longer when it has to
+-- wait for a run. The service owns it.
+M.KEY_STARTED = "started"
 
 M.MODELS = { "", "fable", "opus", "sonnet", "haiku" } -- claude --model aliases
 M.EFFORTS = { "", "low", "medium", "high", "xhigh", "max" } -- claude --effort levels
@@ -78,6 +83,11 @@ end
 -- tells the planner.
 function M.finishBlock(uid: string)
   command({ action = "done", uid = uid })
+end
+
+-- Starts a block before its time, for its whole length.
+function M.startBlock(uid: string)
+  command({ action = "start", uid = uid })
 end
 
 -- Picks the timer up, to put it down somewhere else on `output` (its connector).
@@ -150,6 +160,48 @@ function M.dayLabel(date: string, label: string): string
   return label
 end
 
+-- "16:30–17:15", as the plan has it.
+local function timeRange(startMs: number, endMs: number): string
+  return `{noctalia.formatTime("%H:%M", startMs // 1000)}–{noctalia.formatTime("%H:%M", endMs // 1000)}`
+end
+
+-- The block as it is once started at `startMs`: just as long, with new labels.
+function M.movedBlock(block, startMs: number)
+  local moved = table.clone(block)
+  moved.start_ms = startMs
+  moved.end_ms = startMs + block.end_ms - block.start_ms
+  moved.date = M.dayOf(startMs)
+  moved.day = noctalia.formatTime("%a %b ", startMs // 1000) .. tostring(tonumber(noctalia.formatTime("%d", startMs // 1000)))
+  moved.time = timeRange(moved.start_ms, moved.end_ms)
+  moved.class_day = ""
+  return moved
+end
+
+local BREAK_MS = 10 * 60000 -- GAP_MINUTES in school/config.py
+local SHORTEST_MS = 20 * 60000 -- and BLOCK_MINUTES[0]
+
+-- The plan's blocks with one started early among them. Blocks in its way start
+-- after it and a break, or are left out when that leaves too little of them, as
+-- start_early in school/planner.py does it.
+local function withStarted(blocks: { any }, started): { any }
+  local out = { started }
+  local after = started.end_ms + BREAK_MS
+  for _, block in ipairs(blocks) do
+    if type(block) ~= "table" or type(block.end_ms) ~= "number" or block.uid == started.uid then
+      continue
+    end
+    if block.end_ms <= started.start_ms or block.start_ms >= after then
+      table.insert(out, block)
+    elseif block.end_ms - after >= SHORTEST_MS then
+      local rest = table.clone(block)
+      rest.start_ms = after
+      rest.time = timeRange(after, block.end_ms)
+      table.insert(out, rest)
+    end
+  end
+  return out
+end
+
 -- Upcoming (and in-progress) blocks of a published plan, in order. A block
 -- finished early isn't one: marked done on the timer, or in the plan already
 -- because the planner was told in words.
@@ -161,7 +213,9 @@ function M.upcomingBlocks(plan): { any }
   local now = noctalia.nowMs()
   local done = noctalia.state.get(M.KEY_DONE)
   done = type(done) == "table" and done or {}
-  for _, block in ipairs(plan.blocks) do
+  local started = noctalia.state.get(M.KEY_STARTED)
+  local blocks = if type(started) == "table" then withStarted(plan.blocks, started.block) else plan.blocks
+  for _, block in ipairs(blocks) do
     if type(block) == "table" and type(block.end_ms) == "number" and block.end_ms > now and not block.missed
       and block.status ~= "done" and not done[block.uid] then
       table.insert(out, block)

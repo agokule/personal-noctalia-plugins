@@ -38,6 +38,23 @@ local function sectionTitle(text: string)
   return ui.label({ text = text, fontSize = 12, fontWeight = "semibold", color = "on_surface_variant" })
 end
 
+-- Starts a block before its time. It's off while another one is being started.
+local function startButton(block, text: string?)
+  local started = noctalia.state.get(shared.KEY_STARTED)
+  return ui.button({
+    key = "start",
+    text = text,
+    glyph = "player-play",
+    variant = "ghost",
+    controlSize = "sm",
+    tooltip = tr("start.tip", { length = shared.duration(block.end_ms - block.start_ms) }),
+    enabled = type(started) ~= "table" or not started.sent,
+    onClick = function()
+      shared.startBlock(block.uid)
+    end,
+  })
+end
+
 local function blockRow(block, now: number)
   local current = block.start_ms <= now
   local tip = {}
@@ -48,6 +65,22 @@ local function blockRow(block, now: number)
     table.insert(tip, `For: {block.task_title}` .. (block.due ~= "" and ` (due {block.due})` or ""))
   end
   local sub = block.due ~= "" and tr("panel.due", { due = block.due }) or ""
+  local children = {
+    ui.label({
+      text = block.time,
+      fontSize = 12,
+      fontWeight = current and "semibold" or "normal",
+      color = current and "primary" or "on_surface_variant",
+      width = 86,
+    }),
+    ui.column({ key = "what", flexGrow = 1, gap = 2 }, {
+      ui.label({ text = block.title, fontSize = 13, color = "on_surface", maxLines = 2 }),
+      smallLabel(sub, nil, nil),
+    }),
+  }
+  if not current then
+    table.insert(children, startButton(block))
+  end
   return ui.row({
     key = block.uid,
     gap = 12,
@@ -57,19 +90,7 @@ local function blockRow(block, now: number)
     radius = 10,
     fill = current and "primary/0.18" or "surface_variant/0.5",
     tooltip = #tip > 0 and table.concat(tip, "\n\n") or nil,
-  }, {
-    ui.label({
-      text = block.time,
-      fontSize = 12,
-      fontWeight = current and "semibold" or "normal",
-      color = current and "primary" or "on_surface_variant",
-      width = 86,
-    }),
-    ui.column({ flexGrow = 1, gap = 2 }, {
-      ui.label({ text = block.title, fontSize = 13, color = "on_surface", maxLines = 2 }),
-      smallLabel(sub, nil, nil),
-    }),
-  })
+  }, children)
 end
 
 local function attachmentRow(a)
@@ -241,8 +262,15 @@ local function nowCard(plan, now: number)
     }))
     table.insert(children, smallLabel(tr("panel.left", { left = shared.duration(left) }), "primary", "now-left"))
   else
-    table.insert(children, smallLabel(tr("panel.starts", { start = shared.duration(block.start_ms - now) }), nil,
-      "next-in"))
+    table.insert(children, ui.row({ key = "next-in", gap = 8, align = "center" }, {
+      ui.label({
+        text = tr("panel.starts", { start = shared.duration(block.start_ms - now) }),
+        fontSize = 11,
+        color = "on_surface_variant",
+        flexGrow = 1,
+      }),
+      startButton(block, tr("start.button")),
+    }))
   end
   return ui.column({
     key = `now-{block.uid}`,
@@ -480,6 +508,9 @@ noctalia.state.watch(shared.KEY_STATUS, function()
   render()
 end)
 noctalia.state.watch(shared.KEY_COMPOSE, function()
+  render()
+end)
+noctalia.state.watch(shared.KEY_STARTED, function()
   render()
 end)
 noctalia.state.watch(shared.KEY_OPTIONS, function()

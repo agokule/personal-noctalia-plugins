@@ -13,7 +13,8 @@ how you talk to the planner.
   change, and publishes the plan to the other entries.
 - `panel`: every upcoming block by day (with each day's cycle day and alternating class, such as "Day 3: Spanish"),
   the block in progress with a bar that fills as it goes, the planner's last answer, its warnings, the events
-  you said don't apply to you and what it remembers, and a box to tell it what changed. Open it with
+  you said don't apply to you and what it remembers, and a box to tell it what changed. The play button on a block
+  starts it right away (see Usage). Open it with
   `noctalia msg panel-toggle agokule/study-planner:panel`.
 - `timer`: a small square in a corner of the screen while a block is going on, with what to work on, its notes and
   due date, and a ring that fills up as the block goes on, with the time left and the block's length in it. It sits
@@ -57,6 +58,16 @@ after ten seconds, in which the notification's `Undo` brings it back, the planne
 done. If the planner is busy, it's told afterwards. If it fails, the report goes with your next request. Telling the
 planner in words that you finished the block going on also makes the timer go away.
 
+To work on a block before its time, press its play button in the panel. It starts right away and lasts as long as it was
+planned for, and the timer shows it. A notification's `Undo` puts it back within the first ten seconds; after that the
+script moves it in the plan and on the calendars. Blocks in its way wait until it's over: they start after it and a
+ten-minute break, or are dropped if less than twenty minutes would be left of them. Nothing else is replanned meanwhile.
+
+Five minutes after a block you started ends, the script checks with ActivityWatch whether you did the work, and tells
+you what it found. If you did it, it counts as done. If not, the planner finds time for what's left, and for what the
+blocks in its way lost (from 15 minutes on). If ActivityWatch couldn't see, because the work was on paper or the computer
+was idle, it asks you.
+
 The refresh button replans without a message. The daily email check also replans, but only when a deadline was
 added, moved or removed, a block now overlaps something, or ActivityWatch shows the work done on a task is off
 from the plan.
@@ -68,6 +79,7 @@ noctalia msg plugin agokule/study-planner:service all replan "I have a dentist a
 noctalia msg plugin agokule/study-planner:service all export-calendar /path/to/copy.json
 noctalia msg plugin agokule/study-planner:service all options "opus high"   # or "default default"
 noctalia msg plugin agokule/study-planner:service all done                  # the check mark on the timer
+noctalia msg plugin agokule/study-planner:service all start                 # starts the next block now, or one by uid
 ```
 
 `export-calendar` writes noctalia's events from a week ago to five weeks ahead as JSON. The script deletes its copy
@@ -78,7 +90,7 @@ as soon as it has read it, since noctalia keeps its own event cache encrypted.
 - `script`: the planner script, default `~/.config/scripts/school_mail_events.py`. It's run as
   `script --plan --calendar <copy> --request-id <id> [--request <text>] [--attach <file>]... [--plan-model <model>]
   [--plan-effort <level>]`, and its output goes to `last-run.log` in the plugin's data folder. The model and effort
-  chosen in the panel are kept in `options.json` there.
+  chosen in the panel are kept in `options.json` there. The play buttons run `script --start-block <json>`.
 - `plan_file`: the plan the script saves, default `~/.local/state/school-mail-events/study-plan.json`.
 - `timer`: whether to show the timer during blocks, default on.
 - `timer_corner`: which corner it sits in, default bottom right (top right is where notifications show up). Once
