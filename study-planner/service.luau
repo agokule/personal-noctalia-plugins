@@ -35,7 +35,8 @@
 -- A block's start button sends "start": the block goes on from now for its whole
 -- length right away, and once the time to undo it is over, the script moves it in
 -- the plan (--start-block, which doesn't ask Claude, so it only takes seconds).
--- Blocks in its way wait until it's over. The script also has the block checked
+-- A block that was going on stops for good, and later ones in its way wait until
+-- it's over. The script also has the block checked
 -- against ActivityWatch when it ends, so nothing here has to.
 --
 -- Attachments are handled here because the panel can't survive it: opening a
@@ -681,13 +682,21 @@ local function startBlock(uid: string)
     left[b.uid] = b.start_ms
   end
   local waiting = {}
+  local stopped = nil
   for _, b in ipairs(upcoming) do
     if b.uid ~= uid and left[b.uid] ~= b.start_ms then
-      table.insert(waiting, `“{b.title}”`)
+      if b.start_ms <= start then
+        stopped = b
+      else
+        table.insert(waiting, `“{b.title}”`)
+      end
     end
   end
   local body = tr("start.started_body", { title = moved.title,
     ["until"] = noctalia.formatTime("%H:%M", moved.end_ms // 1000) })
+  if stopped ~= nil then
+    body ..= "\n" .. tr("start.stopped", { title = stopped.title })
+  end
   if #waiting > 0 then
     body ..= "\n" .. tr("start.waiting", { titles = table.concat(waiting, ", ") })
   end

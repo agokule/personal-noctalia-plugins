@@ -60,12 +60,14 @@ planner in words that you finished the block going on also makes the timer go aw
 
 To work on a block before its time, press its play button in the panel. It starts right away and lasts as long as it was
 planned for, and the timer shows it. A notification's `Undo` puts it back within the first ten seconds; after that the
-script moves it in the plan and on the calendars. Blocks in its way wait until it's over: they start after it and a
-ten-minute break, or are dropped if less than twenty minutes would be left of them. Nothing else is replanned meanwhile.
+script moves it in the plan and on the calendars. If another block is going on, it stops there for good, and what you did
+of it still counts (from five minutes on). Later blocks in the way wait until this one is over: they start after it and
+a ten-minute break, or are dropped if less than twenty minutes would be left of them. Nothing else is replanned
+meanwhile.
 
 Five minutes after a block you started ends, the script checks with ActivityWatch whether you did the work, and tells
 you what it found. If you did it, it counts as done. If not, the planner finds time for what's left, and for what the
-blocks in its way lost (from 15 minutes on). If ActivityWatch couldn't see, because the work was on paper or the computer
+blocks it stopped or held up lost (from 15 minutes on). If ActivityWatch couldn't see, because the work was on paper or the computer
 was idle, it asks you.
 
 The refresh button replans without a message. The daily email check also replans, but only when a deadline was

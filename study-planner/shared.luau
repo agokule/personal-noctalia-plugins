@@ -180,9 +180,9 @@ end
 local BREAK_MS = 10 * 60000 -- GAP_MINUTES in school/config.py
 local SHORTEST_MS = 20 * 60000 -- and BLOCK_MINUTES[0]
 
--- The plan's blocks with one started early among them. Blocks in its way start
--- after it and a break, or are left out when that leaves too little of them, as
--- start_early in school/planner.py does it.
+-- The plan's blocks with one started early among them. One that was going on is
+-- over. Later ones in its way start after it and a break, or are left out when
+-- that leaves too little of them, as start_early in school/planner.py does it.
 local function withStarted(blocks: { any }, started): { any }
   local out = { started }
   local after = started.end_ms + BREAK_MS
@@ -192,7 +192,7 @@ local function withStarted(blocks: { any }, started): { any }
     end
     if block.end_ms <= started.start_ms or block.start_ms >= after then
       table.insert(out, block)
-    elseif block.end_ms - after >= SHORTEST_MS then
+    elseif block.start_ms > started.start_ms and block.end_ms - after >= SHORTEST_MS then
       local rest = table.clone(block)
       rest.start_ms = after
       rest.time = timeRange(after, block.end_ms)
