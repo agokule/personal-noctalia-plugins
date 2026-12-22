@@ -123,6 +123,9 @@ grep '\[luau\]' ~/.cache/noctalia/noctalia.log | grep ticktick | tail -20      #
 - **`.luau` edits hot-reload by themselves.** The log confirms each one (`hot reload: reloaded service '…'`).
   That includes required modules that have already loaded. A module that *failed* to load isn't watched, so after
   fixing one, touch the entry script. Manifest changes need `config-reload`.
+- **Write a `.luau` file once per test.** The reload reads the file at the first write, so a second edit right after it
+  (`cp`, then `sed -i`) can go unnoticed. Changed translations load with a script's hot reload, not with
+  `config-reload`.
 - **In zsh, write `"${P}:service"`, not `$P:service`**: `:s` is a history modifier, so the entry name disappears and the
   call fails with `no plugin entry matched`. Don't send `noctalia msg` output to `/dev/null` in a test; check for `ok`.
 - **IPC targets:** bar widgets take `focused`, a connector (`DP-1`), `<connector>:<bar>`, or `all`. Services,
