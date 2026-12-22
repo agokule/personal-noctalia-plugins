@@ -37,8 +37,13 @@ to the plugin store, so the store's submission rules (see "Publishing" below) ar
   sends `done`: the service puts the block in `done-blocks.json` and the `done_blocks` state key, which
   `shared.upcomingBlocks` leaves out (the plan keeps a finished block until its end time), and after `UNDO_MS` starts a
   run whose `--request` says so. `startRun` puts every untold block in front of whatever request goes next, so one that
-  failed isn't lost. To test this, point `planPath`, `donePath` and the script at stand-ins: a real run tells the
-  planner something false.
+  failed isn't lost. A block's start button in the panel sends `start`: the service publishes the block moved to now in
+  the `started` state key, which `shared.upcomingBlocks` lays over the plan, and after `UNDO_MS` runs the script's
+  `--start-block <json>` (`runStream`, as it can wait minutes for the script's lock), which moves the block in the plan
+  file without asking Claude. `withStarted` in `shared.luau` mirrors `start_early` in `school/planner.py` (blocks in the
+  way are cut short or dropped), so change them together. The script does the rest: it doesn't replan until the block is
+  over, and has `study-activity-check.service` judge it five minutes after. To test this, point `planPath`, `donePath`
+  and the script at stand-ins: a real run tells the planner something false.
 - `day-view/` (`agokule/day-view`) — noctalia's calendars (`noctalia.calendarEvents()`) as an Apple Calendar-style
   day view, as a panel (`panel`, the whole day in a `ui.scroll`) and a desktop widget (`day`, a fixed window of hours
   starting an hour before now). No service: each entry reads the events itself. The pure parts are in `lib/`
