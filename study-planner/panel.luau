@@ -9,6 +9,12 @@ local isOpen = false
 local draft = "" -- kept in noctalia.state too, since the panel is destroyed whenever it loses focus
 local boxRev = nil -- which compose.rev `draft` is from
 local closeButton = true
+-- noctalia stops a call after 25 ms of CPU time, and drawing weeks of blocks in a new
+-- panel can take most of that. So it opens with enough to fill it, and the rest
+-- follows at the next tick.
+local FIRST_BLOCKS = 15
+local drawAll = false
+local plan = nil -- the published plan, kept because every state.get parses it again
 
 local function tr(key, subst)
   return noctalia.tr(key, subst)
@@ -39,8 +45,7 @@ local function sectionTitle(text: string)
 end
 
 -- Starts a block before its time. It's off while another one is being started.
-local function startButton(block, text: string?)
-  local started = noctalia.state.get(shared.KEY_STARTED)
+local function startButton(block, started, text: string?)
   return ui.button({
     key = "start",
     text = text,
@@ -55,7 +60,7 @@ local function startButton(block, text: string?)
   })
 end
 
-local function blockRow(block, now: number)
+local function blockRow(block, now: number, started)
   local current = block.start_ms <= now
   local tip = {}
   if type(block.notes) == "string" and block.notes ~= "" then
@@ -79,7 +84,7 @@ local function blockRow(block, now: number)
     }),
   }
   if not current then
-    table.insert(children, startButton(block))
+    table.insert(children, startButton(block, started))
   end
   return ui.row({
     key = block.uid,
@@ -223,8 +228,8 @@ end
 
 -- What to do right now: the block in progress with a bar that fills as it goes
 -- on, or else today's next block with a countdown to it.
-local function nowCard(plan, now: number)
-  local block = shared.upcomingBlocks(plan)[1]
+local function nowCard(upcoming, now: number, started)
+  local block = upcoming[1]
   if block == nil then
     return nil
   end
@@ -269,7 +274,7 @@ local function nowCard(plan, now: number)
         color = "on_surface_variant",
         flexGrow = 1,
       }),
-      startButton(block, tr("start.button")),
+      startButton(block, started, tr("start.button")),
     }))
   end
   return ui.column({
@@ -283,10 +288,13 @@ local function nowCard(plan, now: number)
   }, children)
 end
 
-local function daysList(plan, now: number)
+local function daysList(upcoming, now: number, started)
   local out = {}
   local currentDay = nil
-  for _, block in ipairs(shared.upcomingBlocks(plan)) do
+  for i, block in ipairs(upcoming) do
+    if i > FIRST_BLOCKS and not drawAll then
+      break
+    end
     if block.date ~= currentDay then
       currentDay = block.date
       local classDay = type(block.class_day) == "string" and block.class_day ~= "" and ` · {block.class_day}` or ""
@@ -298,7 +306,7 @@ local function daysList(plan, now: number)
         color = "on_surface",
       }))
     end
-    table.insert(out, blockRow(block, now))
+    table.insert(out, blockRow(block, now, started))
   end
   if #out == 0 then
     table.insert(out, smallLabel(type(plan) == "table" and tr("panel.nothing") or tr("panel.never"), nil, "empty"))
@@ -369,7 +377,9 @@ render = function()
   if not isOpen then
     return
   end
-  local plan = noctalia.state.get(shared.KEY_PLAN)
+  plan = plan or noctalia.state.get(shared.KEY_PLAN)
+  local upcoming = shared.upcomingBlocks(plan)
+  local started = noctalia.state.get(shared.KEY_STARTED)
   local status = noctalia.state.get(shared.KEY_STATUS) or {}
   local now = noctalia.nowMs()
   local running = status.running == true
@@ -412,10 +422,10 @@ render = function()
   if card then
     table.insert(body, card)
   end
-  for _, node in ipairs(daysList(plan, now)) do
+  for _, node in ipairs(daysList(upcoming, now, started)) do
     table.insert(body, node)
   end
-  local more = extras(plan)
+  local more = (drawAll or #upcoming <= FIRST_BLOCKS) and extras(plan) or {}
   if #more > 0 then
     table.insert(body, ui.separator({ key = "extras-sep" }))
     for _, node in ipairs(more) do
@@ -424,7 +434,7 @@ render = function()
   end
 
   local top = { ui.row({ align = "center", gap = 8 }, header) }
-  local now_ = nowCard(plan, now)
+  local now_ = nowCard(upcoming, now, started)
   if now_ then
     table.insert(top, now_)
   end
@@ -501,7 +511,8 @@ end
 
 -- ── callbacks ───────────────────────────────────────────────────────────────
 
-noctalia.state.watch(shared.KEY_PLAN, function()
+noctalia.state.watch(shared.KEY_PLAN, function(value)
+  plan = value
   render()
 end)
 noctalia.state.watch(shared.KEY_STATUS, function()
@@ -520,6 +531,7 @@ end)
 function onOpen(context)
   isOpen = true
   boxRev = nil
+  drawAll = false
   closeButton = noctalia.getSetting("shell.show_close_buttons") ~= false
   noctalia.state.set(shared.KEY_PANEL_OPEN, true)
   panel.setWantsSecondTicks(true)
@@ -538,5 +550,6 @@ end
 -- Once a second while open: the elapsed time while planning, and blocks
 -- moving from upcoming to current to gone.
 function update()
+  drawAll = true
   render()
 end

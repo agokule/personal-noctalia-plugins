@@ -8,7 +8,8 @@
 -- it, since noctalia keeps its own event cache encrypted.
 --
 -- State keys (see shared.luau):
---   plan     the decoded plan file, republished whenever the file changes
+--   plan     the parts of the plan file the other scripts use (see slimmed), republished
+--            whenever the file changes
 --   status   { running = true, requestId, text, startedMs } while a run is
 --            going, then { running = false, requestId, ok, message, finishedMs }
 --   command  set by the panel and launcher: { action = "replan", text, notify, requestId },
@@ -80,6 +81,9 @@ local running = nil -- { requestId, text, reports, notify, startedMs, calendarPa
 local doneBlocks = {}
 local starting = nil -- the block just started early (shared.KEY_STARTED)
 local planMtime = nil
+-- The plan as published. It's kept here too because every state.get parses the whole
+-- value again, and noctalia stops a call after 25 ms of CPU time.
+local published = nil
 local checkingProcess = false
 local picking = false
 local pickerDir = nil -- where the last picked file was
@@ -100,7 +104,7 @@ end
 local function tick()
   local now = noctalia.nowMs()
   local interval = (running ~= nil or #pendingExports > 0) and FAST_TICK_MS or SLOW_TICK_MS
-  local change = shared.nextChange(noctalia.state.get(shared.KEY_PLAN), now)
+  local change = shared.nextChange(published, now)
   if change ~= nil then
     interval = math.clamp(change - now + 50, 250, interval)
   end
@@ -181,21 +185,58 @@ local function planPath(): string
   return noctalia.expandPath(noctalia.getConfig("plan_file") or "~/.local/state/school-mail-events/study-plan.json")
 end
 
--- Republishes the plan file if it changed. Returns the decoded plan when it did.
+-- What the panel, launcher, timer and mover use of a block.
+local BLOCK_FIELDS = { "uid", "task", "title", "time", "date", "day", "class_day", "due", "notes", "task_title",
+  "start_ms", "end_ms", "missed", "status" }
+
+-- The parts of the plan file worth publishing. Most of the file is blocks that are over
+-- and the planner's own records, and copying those between scripts takes too long.
+local function slimmed(plan)
+  local now = noctalia.nowMs()
+  local blocks = {}
+  for _, block in ipairs(type(plan.blocks) == "table" and plan.blocks or {}) do
+    if type(block) == "table" and type(block.end_ms) == "number" and block.end_ms > now then
+      local kept = {}
+      for _, field in ipairs(BLOCK_FIELDS) do
+        kept[field] = block[field]
+      end
+      table.insert(blocks, kept)
+    end
+  end
+  local ignored = {} -- without the deleted events' .ics text
+  for key, x in pairs(type(plan.ignored) == "table" and plan.ignored or {}) do
+    if type(x) == "table" then
+      ignored[key] = { title = x.title, when = x.when, ["until"] = x["until"], reason = x.reason }
+    end
+  end
+  return {
+    blocks = blocks,
+    ignored = ignored,
+    updated = plan.updated,
+    last_run = plan.last_run,
+    overrides = plan.overrides,
+    memory = plan.memory,
+    warnings = plan.warnings,
+  }
+end
+
+-- Republishes the plan file if it changed. Returns the published plan when it did.
 local function reloadPlan(force: boolean)
   local info = noctalia.fileInfo(planPath())
   local mtime = info and info.mtime or 0
   if not force and mtime == planMtime then
     return nil
   end
-  planMtime = mtime
   local raw = noctalia.readFile(planPath())
   local plan = raw and noctalia.json.decode(raw)
   if type(plan) ~= "table" then
+    planMtime = mtime
     return nil
   end
-  noctalia.state.set(shared.KEY_PLAN, plan)
-  return plan
+  published = slimmed(plan)
+  noctalia.state.set(shared.KEY_PLAN, published)
+  planMtime = mtime -- last, so a call that noctalia stops partway is tried again
+  return published
 end
 
 -- ── attachments ─────────────────────────────────────────────────────────────
@@ -545,7 +586,7 @@ end
 local function syncTimer()
   local want = noctalia.getConfig("timer") ~= false
     and noctalia.state.get(shared.KEY_PANEL_OPEN) ~= true
-    and shared.currentBlock(noctalia.state.get(shared.KEY_PLAN), noctalia.nowMs()) ~= nil
+    and shared.currentBlock(published, noctalia.nowMs()) ~= nil
   if want == timerShown then
     return
   end
@@ -608,7 +649,7 @@ end
 -- Marks a block that's going on as done, with a notification to undo it.
 local function markDone(uid: string)
   local now = noctalia.nowMs()
-  local block = shared.currentBlock(noctalia.state.get(shared.KEY_PLAN), now)
+  local block = shared.currentBlock(published, now)
   if block == nil or block.uid ~= uid then
     return -- over, or marked already
   end
@@ -688,7 +729,7 @@ local function startBlock(uid: string)
   end
   local now = noctalia.nowMs()
   local block = nil
-  local upcoming = shared.upcomingBlocks(noctalia.state.get(shared.KEY_PLAN))
+  local upcoming = shared.upcomingBlocks(published)
   for _, b in ipairs(upcoming) do
     if b.uid == uid and b.start_ms > now then
       block = b
@@ -707,7 +748,7 @@ local function startBlock(uid: string)
   })
   -- What it gets in the way of: blocks that aren't where they were anymore.
   local left = {}
-  for _, b in ipairs(shared.upcomingBlocks(noctalia.state.get(shared.KEY_PLAN))) do
+  for _, b in ipairs(shared.upcomingBlocks(published)) do
     left[b.uid] = b.start_ms
   end
   local waiting = {}
@@ -950,7 +991,7 @@ local function checkRun(plan)
   if run == nil then
     return
   end
-  plan = plan or noctalia.state.get(shared.KEY_PLAN)
+  plan = plan or published
   local last = type(plan) == "table" and plan.last_run or nil
   if type(last) == "table" and last.id == run.requestId then
     if last.ok then
@@ -1051,13 +1092,13 @@ function onIpc(event, payload)
   elseif event == "reload" then
     reloadPlan(true)
   elseif event == "done" then
-    local block = shared.currentBlock(noctalia.state.get(shared.KEY_PLAN), noctalia.nowMs())
+    local block = shared.currentBlock(published, noctalia.nowMs())
     if block ~= nil then
       markDone(block.uid)
     end
   elseif event == "start" then
     local uid = noctalia.string.trim(payload or "")
-    for _, block in ipairs(shared.upcomingBlocks(noctalia.state.get(shared.KEY_PLAN))) do
+    for _, block in ipairs(shared.upcomingBlocks(published)) do
       if uid == "" and block.start_ms > noctalia.nowMs() then
         uid = block.uid
       end
@@ -1157,6 +1198,8 @@ starting = noctalia.state.get(shared.KEY_STARTED)
 if starting ~= nil then
   starting.sent = false
 end
-reloadPlan(true)
+if reloadPlan(true) == nil then
+  published = noctalia.state.get(shared.KEY_PLAN) -- from before this script reloaded
+end
 syncTimer()
 tick()
