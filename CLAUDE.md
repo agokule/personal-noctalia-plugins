@@ -12,9 +12,15 @@ to the plugin store, so the store's submission rules (see "Publishing" below) ar
 - `umbriel-scratchpads/` (`agokule/umbriel-scratchpads`) — bar chips for Umbriel scratchpads, which Noctalia's taskbar
   deliberately leaves out.
 - `study-planner/` (`agokule/study-planner`) — the UI for the study planner in `~/.config/scripts/school_mail_events.py`
-  (`--plan`), which plans homework and test-prep blocks around noctalia's calendars. The service exports
-  `noctalia.calendarEvents()` to the script over IPC (`export-calendar <path>`), since only a plugin can read them, and
-  runs the script detached for each request (`runAsync` callbacks time out after 60 s, and a run takes about a minute).
+  (`--plan`), which plans homework and test-prep blocks around noctalia's calendars. The script reads those
+  calendars itself now, straight from the sources in noctalia's config (`school/calendar_sources.py`). The service
+  still exports `noctalia.calendarEvents()` for each run (`export-calendar <path>`, passed as `--calendar`), which the
+  script deletes unread. The script also runs on a Raspberry Pi (ssh host `pi`), which serves the planner to the Claude
+  app as a custom connector (`school/connector.py`). The Pi has no noctalia and doesn't run this plugin, but it does run
+  the script. So when a change here goes with a change to the script (`~/.config/scripts/school_mail_events.py` and
+  `school/`) or to noctalia's calendar accounts, run `~/.config/scripts/study-planner-deploy` afterwards to copy them to
+  the Pi. The service runs the script detached for each request (`runAsync` callbacks time out after 60 s, and a
+  run takes about a minute).
   It finds the result by `--request-id` in the plan file the script writes, or reads `last-run.log` if the process
   ended without one. The panel and `/study` launcher send `{ action = "replan", text, notify, requestId }` on the
   `command` state key. The panel shows the plan file as the script writes it, including each block's `class_day`
