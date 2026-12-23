@@ -28,12 +28,16 @@ to the plugin store, so the store's submission rules (see "Publishing" below) ar
   hide it on time, hides it while the panel is open, and moves it with `noctalia.layer.configure` from the
   `timer_corner`/`timer_output` settings. A settings change or a service reload republishes the plan from the file, so
   test blocks faked into the `plan` state key don't survive either. The timer's card is built in `timer_view.luau`,
-  shared with the `mover` layer: the timer's move button has the service show `mover` over that screen
+  shared with the `mover` layer: the timer's move button has the service show `mover` over every screen
   (`exclusive_zone = -1`), a see-through `ui.graph` there reports the pointer, a copy of the card follows it, and a
-  click sends `timer-place` with anchors and margins from the nearest screen corner. The mover's grid of spot buttons
+  click sends `timer-place` with the screen, and anchors and margins from its nearest corner. Each screen's mover is a
+  separate runtime that only hears the pointer while it's on that screen, so the one that has it sets `mover_output`
+  and the others drop their copy. The mover's grid of spot buttons
   sends anchors too, two for a corner, one for the middle of an edge and none for the center, with `clear = true`.
   The service keeps the position in `timer-position.json` (with the corner setting at the time, so picking a corner
-  later wins) and applies it with `exclusiveZone = -1`, or `0` (clear of the bar) when `clear`. The timer's check mark
+  later wins) and applies it with `exclusiveZone = -1`, or `0` (clear of the bar) when `clear`. It keeps the screen
+  (`output`) only when the timer was put down on a different one than it was picked up from, so moving it around one
+  screen still leaves the screen to `timer_output`; an unplugged screen falls back to `focused`. The timer's check mark
   sends `done`: the service puts the block in `done-blocks.json` and the `done_blocks` state key, which
   `shared.upcomingBlocks` leaves out (the plan keeps a finished block until its end time), and after `UNDO_MS` starts a
   run whose `--request` says so. `startRun` puts every untold block in front of whatever request goes next, so one that
