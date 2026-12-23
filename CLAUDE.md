@@ -23,17 +23,20 @@ to the plugin store, so the store's submission rules (see "Publishing" below) ar
   run takes about a minute).
   It finds the result by `--request-id` in the plan file the script writes, or reads `last-run.log` if the process
   ended without one. The panel and `/study` launcher send `{ action = "replan", text, notify, requestId }` on the
-  `command` state key. The panel shows the plan file as the script writes it, including each block's `class_day`
-  label and the `ignored` events map. The message being written lives in state, not in the panel (`draft`, written by
-  the panel, and `compose`, owned by the service), because a panel is destroyed when it loses focus. The service also
-  runs the file picker (`runStream`, as `runAsync` stops after 60 s) and reopens the panel afterwards. To replace the
-  text in the box, set `draft` first and then bump `compose.rev`: `ui.input` only takes `value` when it's created.
+  `command` state key. The service publishes only the parts of the plan file the other entries use, and only blocks
+  that aren't over (`slimmed` in `service.luau`, so a new field has to be added there), and keeps its own copy
+  (`published`) instead of getting it back from state: the whole file took ~5 ms per `get` on the laptop, which put
+  calls over the CPU budget (see Isolation). The panel keeps its copy from the `watch`, and draws the first
+  `FIRST_BLOCKS` as it opens and the rest at the next tick. The message being written lives in state, not in the panel
+  (`draft`, written by the panel, and `compose`, owned by the service), because a panel is destroyed when it
+  loses focus. The service also runs the file picker (`runStream`, as `runAsync` stops after 60 s) and reopens the panel
+  afterwards. To replace the text in the box, set `draft` first and then bump `compose.rev`: `ui.input` only takes `value` when it's created.
   The `options` key (`{ model, effort }`, set by the panel's two menus and saved to `options.json` by the service)
   becomes the script's `--plan-model`/`--plan-effort` on every run the plugin starts. During a block the service shows
   the `timer` layer (`timer.luau`) in a corner, above every window; it ticks at each block's start and end to show and
   hide it on time, hides it while the panel is open, and moves it with `noctalia.layer.configure` from the
-  `timer_corner`/`timer_output` settings. A settings change or a service reload republishes the plan from the file, so
-  test blocks faked into the `plan` state key don't survive either. The timer's card is built in `timer_view.luau`,
+  `timer_corner`/`timer_output` settings. The service doesn't read the `plan` state key back, so to test with fake
+  blocks, point the `plan_file` setting at a stand-in file instead. The timer's card is built in `timer_view.luau`,
   shared with the `mover` layer: the timer's move button has the service show `mover` over every screen
   (`exclusive_zone = -1`), a see-through `ui.graph` there reports the pointer, a copy of the card follows it, and a
   click sends `timer-place` with the screen, and anchors and margins from its nearest corner. Each screen's mover is a
@@ -168,8 +171,10 @@ grep '\[luau\]' ~/.cache/noctalia/noctalia.log | grep ticktick | tail -20      #
 
 An entry is addressed `author/plugin:entry-id`, which is what `togglePanel`, IPC and bar config use.
 
-**Isolation.** Each entry runs in its own Luau VM, off the UI thread, with a per-call time budget. Entries of one
-plugin share **no Lua memory**. They talk through `noctalia.state` (in-memory, `get`/`set`/`watch`) or IPC
+**Isolation.** Each entry runs in its own Luau VM, off the UI thread, with a CPU budget per call: 25 ms, and 100 ms for
+the top level at load (5.8.0). A call that goes over is stopped partway (`exceeded its CPU budget` in the log), so set
+"done" markers last. After 3 in a row, or 5 in a minute, noctalia turns the entry off until it's reloaded. Entries of
+one plugin share **no Lua memory**. They talk through `noctalia.state` (in-memory, `get`/`set`/`watch`) or IPC
 (`onIpc`). Durable data goes in files under `noctalia.pluginDataDir()`.
 
 **Callbacks are globals.** The host calls global functions: `update`, `onClick`, `onRightClick`,
@@ -189,7 +194,8 @@ Circular requires fail.
 
 **Shared state.** `noctalia.state` values are copied between VMs, so they must be plain data (strings, numbers,
 booleans, nested tables of those, never functions). Treat a `get` result as a snapshot: change it, then `set` it
-again. `get` returns `nil` until some entry has set the key, and a launcher or widget can load before the service's
+again. Every `get` and `watch` callback parses the whole value from JSON, so keep big ones small and don't `get` them
+repeatedly. `get` returns `nil` until some entry has set the key, and a launcher or widget can load before the service's
 first publish, so always default (`noctalia.state.get("data") or {...}`). A `watch` also fires in the entry that
 did the `set` (`timer/service.luau` relies on this). State is in-memory only: it survives a service restart, but
 is cleared when the plugin stops or the shell exits.
