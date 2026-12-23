@@ -5,7 +5,7 @@ local M = {}
 
 M.PANEL_ID = "agokule/study-planner:panel"
 M.TIMER_ID = "timer" -- the [[layer]] shown during a block, by its local id
-M.MOVER_ID = "mover" -- the [[layer]] over the whole screen while the timer is moved
+M.MOVER_ID = "mover" -- the [[layer]] over the screens while the timer is moved
 
 -- noctalia.state keys. The service owns "plan" and "status"; the panel and
 -- launcher send work to it through "command", and so do the timer and mover.
@@ -38,6 +38,9 @@ M.KEY_DONE = "done_blocks"
 -- once this way, while the script takes a few seconds, or longer when it has to
 -- wait for a run. The service owns it.
 M.KEY_STARTED = "started"
+-- The connector of the screen the pointer is on while the timer is moved. There's
+-- a mover on each screen, and only that one shows the copy of the timer.
+M.KEY_MOVER_OUTPUT = "mover_output"
 
 M.MODELS = { "", "fable", "opus", "sonnet", "haiku" } -- claude --model aliases
 M.EFFORTS = { "", "low", "medium", "high", "xhigh", "max" } -- claude --effort levels
@@ -90,18 +93,19 @@ function M.startBlock(uid: string)
   command({ action = "start", uid = uid })
 end
 
--- Picks the timer up, to put it down somewhere else on `output` (its connector).
+-- Picks the timer up from `output` (its screen's connector), to put it down
+-- somewhere else.
 function M.moveTimer(output: string)
   command({ action = "timer-move", output = output })
 end
 
--- Puts the timer down: `anchors` are the edges it's measured from (up to one of
+-- Puts the timer down on `output`: `anchors` are the edges it's measured from (up to one of
 -- "top" or "bottom" and one of "left" or "right": two make a corner, one the
 -- middle of an edge, none the middle of the screen), and `margins` its distance
 -- from them. Measured from the screen's edges, bar included, unless `clear`,
 -- which keeps it clear of the bar.
-function M.placeTimer(anchors: { string }, margins: { [string]: number }, clear: boolean)
-  command({ action = "timer-place", anchors = anchors, margins = margins, clear = clear })
+function M.placeTimer(output: string, anchors: { string }, margins: { [string]: number }, clear: boolean)
+  command({ action = "timer-place", output = output, anchors = anchors, margins = margins, clear = clear })
 end
 
 M.SPOT_MARGIN = 16 -- how far the timer stays from the edges it's put against

@@ -1,8 +1,14 @@
 --!nonstrict
--- Moving the timer. The service shows this layer over the whole screen the timer
--- is on when the timer's move button is clicked: a copy of the timer follows the
--- pointer, and a click puts the timer down there. The buttons along the top put
--- it in a corner, the middle of an edge, or the middle of the screen instead.
+-- Moving the timer. The service shows this layer over every screen when the
+-- timer's move button is clicked: a copy of the timer follows the pointer from
+-- screen to screen, and a click puts the timer down there. The buttons along the
+-- top put it in a corner, the middle of an edge, or the middle of that screen
+-- instead. With the timer on every screen, only the one it was picked up on is
+-- covered, as it goes to the same place on all of them.
+--
+-- Each screen has its own copy of this script, which only hears about the pointer
+-- while it's on that screen. So the one that has it says so in KEY_MOVER_OUTPUT,
+-- and the others drop their copy of the timer.
 --
 -- Pick up and put down, not press and drag: a layer only hears about a button
 -- being held down through ui.pixelStream, which needs a process streaming frames
@@ -28,15 +34,19 @@ local SPOTS = {
     { { "bottom", "right" }, "arrow-down-right" } },
 }
 
-local pointer = nil -- { x, y } on the screen, once the pointer has moved over the graph
+local pointer = nil -- { x, y } on this screen, once the pointer has moved over the graph and until it's on another
 
 local function tr(key, subst)
   return noctalia.tr(key, subst)
 end
 
+local function screenName(): string
+  return layer.outputName() or ""
+end
+
 -- This layer's screen, for its size.
 local function screen()
-  local name = layer.outputName()
+  local name = screenName()
   for _, output in ipairs(noctalia.outputs()) do
     if output.name == name then
       return output
@@ -76,7 +86,7 @@ local function putDown(w: number, h: number)
     table.insert(anchors, "right")
     margins.right = w - x - view.SIZE
   end
-  shared.placeTimer(anchors, margins, false)
+  shared.placeTimer(screenName(), anchors, margins, false)
 end
 
 local render
@@ -84,6 +94,9 @@ local render
 -- The pointer over the graph, from 0 to 1 across it.
 local function track(w: number, h: number, nx: string, ny: string)
   pointer = { x = (tonumber(nx) or 0) * w, y = STRIP + (tonumber(ny) or 0) * (h - STRIP) }
+  if noctalia.state.get(shared.KEY_MOVER_OUTPUT) ~= screenName() then
+    noctalia.state.set(shared.KEY_MOVER_OUTPUT, screenName())
+  end
   render()
 end
 
@@ -102,7 +115,7 @@ local function spots()
         height = 24,
         glyphSize = 14,
         onClick = function()
-          shared.placeTimer(anchors, shared.spotMargins(anchors), true)
+          shared.placeTimer(screenName(), anchors, shared.spotMargins(anchors), true)
         end,
       }))
     end
@@ -112,6 +125,7 @@ local function spots()
 end
 
 local function hint()
+  local anyScreen = #noctalia.outputs() > 1 and noctalia.getConfig("timer_output") ~= "all"
   return ui.row({
     gap = 12,
     align = "center",
@@ -123,7 +137,7 @@ local function hint()
     borderWidth = 1,
   }, {
     ui.glyph({ name = "arrows-move", size = 16, color = "primary" }),
-    ui.label({ text = tr("mover.hint"), fontSize = 13, color = "on_surface" }),
+    ui.label({ text = tr(anyScreen and "mover.hint_screens" or "mover.hint"), fontSize = 13, color = "on_surface" }),
     spots(),
     ui.button({
       key = "reset",
@@ -205,6 +219,12 @@ end
 
 noctalia.state.watch(shared.KEY_PLAN, function()
   render()
+end)
+noctalia.state.watch(shared.KEY_MOVER_OUTPUT, function(output)
+  if output ~= screenName() and pointer ~= nil then
+    pointer = nil
+    render()
+  end
 end)
 
 -- Every second, for the copy's clock.

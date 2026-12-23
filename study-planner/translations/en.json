@@ -23,7 +23,7 @@
     },
     "timer_output": {
       "label": "Timer screen",
-      "description": "The screen you're on when the block starts, or every screen.",
+      "description": "The screen you're on when the block starts, until you move the timer to another one, or every screen.",
       "focused": "The focused screen",
       "all": "Every screen"
     }
@@ -112,6 +112,7 @@
   },
   "mover": {
     "hint": "Click where the timer should go, or pick a spot",
+    "hint_screens": "Click where the timer should go, on any screen, or pick a spot",
     "reset": "Back to the corner",
     "cancel": "Cancel"
   },

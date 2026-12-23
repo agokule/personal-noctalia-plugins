@@ -22,11 +22,11 @@ how you talk to the planner.
   hides while the panel is open). The check mark says you finished the block's work early (see Usage). The button in
   its bottom right corner shrinks it to just the time left until the next block starts, and the one in its bottom left
   picks it up to move it.
-- `mover`: covers the timer's screen while it's being moved. A copy of the timer follows the pointer, and a click
-  puts the timer down there. It's pick up and put down rather than press and drag, because a layer can't follow a
-  held button. The three-by-three grid of arrows along the top puts it in a corner, the middle of an edge, or the
-  middle of the screen instead, clear of the bar. `Back to the corner` puts the timer back where the settings say,
-  and `Cancel` leaves it where it was.
+- `mover`: covers every screen while the timer is being moved. A copy of the timer follows the pointer from screen to
+  screen, and a click puts the timer down there. It's pick up and put down rather than press and drag, because a layer
+  can't follow a held button. The three-by-three grid of arrows along the top of each screen puts it in a corner, the
+  middle of an edge, or the middle of that screen instead, clear of the bar. `Back to the corner` puts the timer back
+  where the settings say, and `Cancel` leaves it where it was.
 - `launcher`: `/study <what changed>` asks for a new plan and shows the result as a notification. `/study` on its
   own lists the next blocks and opens the panel.
 
@@ -99,7 +99,10 @@ as soon as it has read it, since noctalia keeps its own event cache encrypted.
   the timer has been moved it stays where it was put, in `timer-position.json` in the plugin's data folder, until
   another corner is picked here, `Back to the corner` is clicked, or
   `noctalia msg plugin agokule/study-planner:service all timer-reset` is run.
-- `timer_output`: the screen that's focused when the block starts (the default), or every screen.
+- `timer_output`: the screen that's focused when the block starts (the default), or every screen. Once the timer has
+  been moved to another screen, it shows on that one for later blocks too, until `Back to the corner`, `timer-reset`,
+  another corner or `Every screen` is picked. While that screen is unplugged, the timer goes back to the focused one.
+  With `Every screen`, moving the timer moves it on all of them.
 
 ## Requirements
 

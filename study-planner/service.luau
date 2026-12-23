@@ -22,10 +22,11 @@
 -- The timer is a [[layer]] this service shows while a block is going on, in the
 -- corner the settings pick. It ticks at each block's start and end to show and
 -- hide it on time, and hides it while the panel is open. The timer's move button
--- sends "timer-move", and the service covers that screen with the mover layer
+-- sends "timer-move", and the service covers the screens with the mover layer
 -- until it sends where to put the timer down ("timer-place"), or "timer-cancel"
 -- or "timer-reset". Where it was put down is kept in timer-position.json until
--- another corner is picked in the settings.
+-- another corner is picked in the settings, and so is the screen, if it was moved
+-- to another one.
 --
 -- The timer's done button sends "done": the block leaves the timer and the panel
 -- right away, and a run tells the planner once the time to undo it is over. The
@@ -408,11 +409,14 @@ local CORNERS = {
 
 local timerShown = nil -- unknown after a reload, so the first sync shows or hides it either way
 local moving = nil -- whether the mover is up; unknown after a reload too
+local movingFrom = nil -- the connector of the screen the timer was picked up on
 -- Where the timer was put down after being moved, from timer-position.json:
--- { corner, anchors, margins, clear }. `corner` is the timer_corner setting
+-- { corner, output, anchors, margins, clear }. `corner` is the timer_corner setting
 -- then, so picking a corner in the settings afterwards puts it back in a corner.
 -- `clear` keeps it clear of the bar: the mover's spot buttons set it, while a
--- spot clicked on the screen is measured from the screen's edges.
+-- spot clicked on the screen is measured from the screen's edges. `output` is the
+-- connector of the screen it was moved to, or nil when it was only moved around
+-- the screen it was on, which leaves the screen to the settings.
 local position = nil
 
 local function positionPath(): string
@@ -450,6 +454,7 @@ local function loadPosition()
     position = checkPosition(saved.anchors, saved.margins, saved.clear)
     if position ~= nil then
       position.corner = saved.corner
+      position.output = type(saved.output) == "string" and saved.output or nil
     end
   end
 end
@@ -473,6 +478,20 @@ local function savePosition(new)
   end
 end
 
+-- The screen the timer goes on, for noctalia.layer.configure: the one it was
+-- moved to while that's connected, or else the one the settings pick.
+local function timerOutput(): string
+  if noctalia.getConfig("timer_output") == "all" then
+    return "all"
+  end
+  for _, output in ipairs(noctalia.outputs()) do
+    if position ~= nil and output.name == position.output then
+      return output.name
+    end
+  end
+  return "focused"
+end
+
 -- Puts the timer where it was moved to, or else in the corner the settings
 -- pick, on the screen they pick.
 local function placeTimer()
@@ -480,7 +499,11 @@ local function placeTimer()
   if position ~= nil and position.corner ~= corner then
     savePosition(nil) -- another corner was picked in the settings since it was moved
   end
-  local props = { output = noctalia.getConfig("timer_output") == "all" and "all" or "focused" }
+  local props = { output = timerOutput() }
+  if props.output == "all" and position ~= nil and position.output ~= nil then
+    position.output = nil -- every screen was picked in the settings since it was moved to one
+    savePosition(position)
+  end
   if position ~= nil then
     props.anchors = position.anchors
     props.margins = position.margins
@@ -494,13 +517,19 @@ local function placeTimer()
   noctalia.layer.configure(shared.TIMER_ID, props)
 end
 
--- Covers the timer's screen with the mover, to put the timer down somewhere else.
+-- Covers every screen with the mover, to put the timer down somewhere else. When
+-- the timer is on all of them, only the one it was picked up on.
 local function startMove(output: string)
   if timerShown ~= true then
     return
   end
   moving = true
-  noctalia.layer.configure(shared.MOVER_ID, { output = output ~= "" and output or "focused" })
+  movingFrom = output
+  local over = "all"
+  if noctalia.getConfig("timer_output") == "all" then
+    over = output ~= "" and output or "focused"
+  end
+  noctalia.layer.configure(shared.MOVER_ID, { output = over })
   noctalia.layer.show(shared.MOVER_ID)
 end
 
@@ -975,6 +1004,12 @@ noctalia.state.watch(shared.KEY_COMMAND, function(command)
     local new = checkPosition(command.anchors, command.margins, command.clear)
     if new ~= nil then
       new.corner = noctalia.getConfig("timer_corner") or "bottom_right"
+      local output = tostring(command.output or "")
+      if output ~= "" and output ~= movingFrom then
+        new.output = output
+      elseif position ~= nil then
+        new.output = position.output -- still on the screen it was moved to before, if any
+      end
       savePosition(new)
       placeTimer()
     end
@@ -1068,6 +1103,13 @@ function onConfigChanged()
   timerShown = nil -- shows it again, in the corner and on the screen the settings now say
   syncTimer()
   tick()
+end
+
+-- The screen the timer was moved to may have been unplugged, or be back.
+function onOutputsChanged()
+  if timerShown == true then
+    placeTimer()
+  end
 end
 
 function update()
