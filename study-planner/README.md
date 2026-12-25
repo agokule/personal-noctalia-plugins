@@ -76,6 +76,11 @@ This works for every block that isn't over, the one going on included, on the da
 planner. Blocks in the way are cut short, moved or dropped in the same way. Later plans leave the block where you put
 it, even past the end of the day's work time, unless you ask the planner to change it.
 
+Moving or resizing a block in a calendar app that has the iCloud "Study plan" calendar, such as the iPhone's, does the
+same, to any day. It reaches the plan at the next sync (within 15 minutes while a computer is on, or right away with the
+cloud button), and a notification says what changed. A time that can't work, such as one that's over already, is put
+back. Only the times count: a new title or notes, or a deleted block, are undone the next time the plan changes.
+
 Five minutes after a block you started ends, the script checks with ActivityWatch whether you did the work, and tells
 you what it found. If you did it, it counts as done. If not, the planner finds time for what's left, and for what the
 blocks it stopped or held up lost (from 15 minutes on). If ActivityWatch couldn't see, because the work was on paper or the computer
