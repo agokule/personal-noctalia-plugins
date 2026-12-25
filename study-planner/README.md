@@ -69,6 +69,10 @@ you what it found. If you did it, it counts as done. If not, the planner finds t
 blocks it stopped or held up lost (from 15 minutes on). If ActivityWatch couldn't see, because the work was on paper or the computer
 was idle, it asks you.
 
+The cloud button gets the newest plan from iCloud right away, without replanning. Plans changed in the Claude app or on
+another computer come from there. The script also syncs on every run and every 15 minutes, so the button is only for
+when you don't want to wait.
+
 The refresh button replans without a message. The daily email check also replans, but only when a deadline was
 added, moved or removed, a block now overlaps something, or ActivityWatch shows the work done on a task is off
 from the plan.
@@ -81,6 +85,7 @@ noctalia msg plugin agokule/study-planner:service all export-calendar /path/to/c
 noctalia msg plugin agokule/study-planner:service all options "opus high"   # or "default default"
 noctalia msg plugin agokule/study-planner:service all done                  # the check mark on the timer
 noctalia msg plugin agokule/study-planner:service all start                 # starts the next block now, or one by uid
+noctalia msg plugin agokule/study-planner:service all sync                  # the cloud button in the panel
 ```
 
 `export-calendar` writes noctalia's events from a week ago to five weeks ahead as JSON. The script deletes its copy
@@ -91,7 +96,8 @@ as soon as it has read it, since noctalia keeps its own event cache encrypted.
 - `script`: the planner script, default `~/.config/scripts/school_mail_events.py`. It's run as
   `script --plan --calendar <copy> --request-id <id> [--request <text>] [--attach <file>]... [--plan-model <model>]
   [--plan-effort <level>]`, and its output goes to `last-run.log` in the plugin's data folder. The model and effort
-  chosen in the panel are kept in `options.json` there. The play buttons run `script --start-block <json>`.
+  chosen in the panel are kept in `options.json` there. The play buttons run `script --start-block <json>`, and the cloud
+  button runs `script --sync`.
 - `plan_file`: the plan the script saves, default `~/.local/state/school-mail-events/study-plan.json`.
 - `timer`: whether to show the timer during blocks, default on.
 - `timer_corner`: which corner it sits in, default bottom right (top right is where notifications show up). Once

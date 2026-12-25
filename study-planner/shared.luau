@@ -41,6 +41,9 @@ M.KEY_STARTED = "started"
 -- The connector of the screen the pointer is on while the timer is moved. There's
 -- a mover on each screen, and only that one shows the copy of the timer.
 M.KEY_MOVER_OUTPUT = "mover_output"
+-- The last sync with iCloud asked for here: { running, ok, message, finishedMs }. The
+-- service owns it.
+M.KEY_SYNC = "sync"
 
 M.MODELS = { "", "fable", "opus", "sonnet", "haiku" } -- claude --model aliases
 M.EFFORTS = { "", "low", "medium", "high", "xhigh", "max" } -- claude --effort levels
@@ -80,6 +83,11 @@ end
 
 function M.clearNote()
   command({ action = "clear-note" })
+end
+
+-- Gets the newest plan from iCloud, without replanning.
+function M.sync()
+  command({ action = "sync" })
 end
 
 -- Marks a block that's still going on as done. The service hides the timer and

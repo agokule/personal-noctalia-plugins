@@ -371,6 +371,23 @@ local function extras(plan)
   return out
 end
 
+-- Under the title: when the plan was last changed, and how a sync asked for here went.
+local function updatedLabel(plan, sync)
+  if sync.running then
+    return smallLabel(tr("sync.running"), "primary", "updated")
+  elseif sync.ok == false then
+    return smallLabel(`{tr("sync.failed")}: {sync.message}`, "error", "updated")
+  end
+  local parts = {}
+  if type(plan) == "table" and type(plan.updated) == "string" then
+    table.insert(parts, tr("panel.updated", { when = (plan.updated:gsub("T", " ")) }))
+  end
+  if sync.ok and shared.dayOf(sync.finishedMs) == shared.dayOf(noctalia.nowMs()) then
+    table.insert(parts, tr("sync.at", { time = noctalia.formatTime("%H:%M", sync.finishedMs // 1000) }))
+  end
+  return smallLabel(table.concat(parts, " · "), nil, "updated")
+end
+
 -- ── render ──────────────────────────────────────────────────────────────────
 
 render = function()
@@ -384,14 +401,21 @@ render = function()
   local now = noctalia.nowMs()
   local running = status.running == true
 
-  local updated = ""
-  if type(plan) == "table" and type(plan.updated) == "string" then
-    updated = tr("panel.updated", { when = (plan.updated:gsub("T", " ")) })
-  end
+  local sync = noctalia.state.get(shared.KEY_SYNC) or {}
   local header = {
     ui.column({ flexGrow = 1, gap = 2 }, {
       ui.label({ text = tr("title"), fontSize = 16, fontWeight = "bold", color = "on_surface" }),
-      smallLabel(updated, nil, "updated"),
+      updatedLabel(plan, sync),
+    }),
+    ui.button({
+      key = "sync",
+      glyph = "cloud-download",
+      variant = "ghost",
+      tooltip = tr("sync.tip"),
+      enabled = not running and not sync.running, -- a run syncs too
+      onClick = function()
+        shared.sync()
+      end,
     }),
     ui.button({
       key = "replan",
@@ -522,6 +546,9 @@ noctalia.state.watch(shared.KEY_COMPOSE, function()
   render()
 end)
 noctalia.state.watch(shared.KEY_STARTED, function()
+  render()
+end)
+noctalia.state.watch(shared.KEY_SYNC, function()
   render()
 end)
 noctalia.state.watch(shared.KEY_OPTIONS, function()

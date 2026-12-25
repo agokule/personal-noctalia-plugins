@@ -62,6 +62,15 @@
     "left": "{left} left",
     "starts": "Starts in {start}"
   },
+  "sync": {
+    "tip": "Sync now: get the newest plan from iCloud, without replanning",
+    "running": "Syncing with iCloud…",
+    "at": "synced {time}",
+    "done": "Study plan synced",
+    "failed": "Couldn't sync",
+    "changed": "The plan was changed somewhere else, and you have that one now.",
+    "same": "You already had the newest plan."
+  },
   "launcher": {
     "ask": "Ask the planner: {text}",
     "ask_sub": "Changes your study plan. The result comes as a notification.",

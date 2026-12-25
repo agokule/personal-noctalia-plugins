@@ -19,6 +19,7 @@
 --   timer_small  the uid of the block whose timer was shrunk, set by the timer
 --   done_blocks  the blocks marked done on the timer, { [uid] = true }
 --   started  the block just started early, until the plan has it at its new time
+--   sync     the last sync asked for in the panel or over IPC, and how it went
 --
 -- The timer is a [[layer]] this service shows while a block is going on, in the
 -- corner the settings pick. It ticks at each block's start and end to show and
@@ -52,6 +53,7 @@
 --   noctalia msg plugin agokule/study-planner:service all timer-reset   (back to its corner)
 --   noctalia msg plugin agokule/study-planner:service all done   (marks the block going on as done)
 --   noctalia msg plugin agokule/study-planner:service all start [uid]   (starts a block early, or the next one)
+--   noctalia msg plugin agokule/study-planner:service all sync   (gets the newest plan from iCloud, without replanning)
 
 local shared = require("./shared.luau")
 
@@ -80,6 +82,7 @@ local running = nil -- { requestId, text, reports, notify, startedMs, calendarPa
 -- or with the next request once telling it has `failed`.
 local doneBlocks = {}
 local starting = nil -- the block just started early (shared.KEY_STARTED)
+local syncing = false
 local planMtime = nil
 -- The plan as published. It's kept here too because every state.get parses the whole
 -- value again, and noctalia stops a call after 25 ms of CPU time.
@@ -823,6 +826,60 @@ local function undoStart(uid: string)
   end
 end
 
+-- ── syncing ─────────────────────────────────────────────────────────────────
+
+local function finishSync(ok: boolean, message: string)
+  syncing = false
+  noctalia.state.set(shared.KEY_SYNC, { running = false, ok = ok, message = message, finishedMs = noctalia.nowMs() })
+  -- With the panel open, the result is already on screen.
+  if noctalia.state.get(shared.KEY_PANEL_OPEN) ~= true then
+    if ok then
+      noctalia.notify(tr("sync.done"), message)
+    else
+      noctalia.notifyError(tr("sync.failed"), message)
+    end
+  end
+end
+
+-- Has the script sync with iCloud, which is where plans changed in the Claude app or
+-- on another computer come from. The activity check does it too, every 15 minutes.
+local function syncNow()
+  if syncing then
+    return
+  end
+  local script = noctalia.expandPath(noctalia.getConfig("script") or "~/.config/scripts/school_mail_events.py")
+  local before = noctalia.fileInfo(planPath())
+  local last = ""
+  syncing = true
+  noctalia.state.set(shared.KEY_SYNC, { running = true })
+  -- runStream, since the script waits for a planner run that's going on, and runAsync
+  -- would kill it after a minute.
+  local ok = noctalia.runStream(`{shellQuote(script)} --sync 2>&1; echo "@exit $?"`, function(line)
+    local code = line:match("^@exit (%d+)$")
+    if code == nil then
+      last = line
+      return
+    end
+    if code ~= "0" then
+      noctalia.log(`study-planner: --sync failed: {last}`)
+      finishSync(false, (last:gsub("^school%-mail%-events: ", "")))
+      return
+    end
+    local after = noctalia.fileInfo(planPath())
+    local changed = (before and before.mtime) ~= (after and after.mtime)
+    -- Before the plan is read, so the sync still ends if noctalia stops this call for taking too
+    -- long. update() reads the plan then.
+    finishSync(true, tr(changed and "sync.changed" or "sync.same"))
+    if reloadPlan(false) ~= nil then
+      syncTimer()
+      tick()
+    end
+  end)
+  if not ok then
+    finishSync(false, tr("status.no_start"))
+  end
+end
+
 -- ── runs ────────────────────────────────────────────────────────────────────
 
 local function finish(ok: boolean, message: string)
@@ -1039,6 +1096,8 @@ noctalia.state.watch(shared.KEY_COMMAND, function(command)
     markDone(tostring(command.uid))
   elseif command.action == "start" then
     startBlock(tostring(command.uid))
+  elseif command.action == "sync" then
+    syncNow()
   elseif command.action == "timer-move" then
     startMove(tostring(command.output or ""))
   elseif command.action == "timer-place" then
@@ -1104,6 +1163,8 @@ function onIpc(event, payload)
       end
     end
     startBlock(uid)
+  elseif event == "sync" then
+    syncNow()
   elseif event == "timer-reset" then
     savePosition(nil)
     placeTimer()
@@ -1198,6 +1259,8 @@ starting = noctalia.state.get(shared.KEY_STARTED)
 if starting ~= nil then
   starting.sent = false
 end
+-- A sync that was going on when this script reloaded can't report back anymore.
+noctalia.state.set(shared.KEY_SYNC, nil)
 if reloadPlan(true) == nil then
   published = noctalia.state.get(shared.KEY_PLAN) -- from before this script reloaded
 end
