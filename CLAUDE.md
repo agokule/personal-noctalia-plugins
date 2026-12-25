@@ -50,11 +50,15 @@ to the plugin store, so the store's submission rules (see "Publishing" below) ar
   sends `done`: the service puts the block in `done-blocks.json` and the `done_blocks` state key, which
   `shared.upcomingBlocks` leaves out (the plan keeps a finished block until its end time), and after `UNDO_MS` starts a
   run whose `--request` says so. `startRun` puts every untold block in front of whatever request goes next, so one that
-  failed isn't lost. A block's start button in the panel sends `start`: the service publishes the block moved to now in
-  the `started` state key, which `shared.upcomingBlocks` lays over the plan, and after `UNDO_MS` runs the script's
-  `--start-block <json>` (`runStream`, as it can wait minutes for the script's lock), which moves the block in the plan
-  file without asking Claude. `withStarted` in `shared.luau` mirrors `start_early` in `school/planner.py` (blocks in the
-  way are cut short or dropped), so change them together. The script does the rest: it doesn't replan until the block is
+  failed isn't lost. A block's start button in the panel sends `start`, and its two forms send `new` (a block of the
+  student's own, starting now) and `edit` (new start and end times): the service adds the block as it is now to the
+  `changes` state key, a list that `shared.upcomingBlocks` lays over the plan in order. After `UNDO_MS` it runs the
+  script's `--start-block`, `--new-block` or `--edit-block <json>` for one at a time (`runStream`, as it can wait minutes
+  for the script's lock), which changes the plan file without asking Claude. `withMoved` in `shared.luau` mirrors
+  `make_way` in `school/planner.py` (blocks in the way are cut short or dropped), so change them together. The form
+  that's open is in the `form` state key, for the same reason as the draft. In the plan file, `started_on` marks blocks
+  the student started, `custom` their own and `set_by_student` ones whose times they changed, which automatic plans leave
+  alone. The script does the rest: it doesn't replan until the block is
   over, and has `study-activity-check.service` judge it five minutes after. To test this, point `planPath`, `donePath`
   and the script at stand-ins: a real run tells the planner something false. The panel's cloud button sends `sync`: the
   service runs the script's `--sync`, which only syncs with iCloud (where changes made in the Claude app come from), and
