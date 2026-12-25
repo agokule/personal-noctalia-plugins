@@ -1,6 +1,7 @@
 --!nonstrict
 -- The study plan: every upcoming block by day, what the planner said last,
--- and a box to tell it what changed. The service runs the planner; this panel
+-- a box to tell it what changed, and forms to start a block of your own and to
+-- change when one starts and ends. The service runs the planner; this panel
 -- only renders its state and sends it commands.
 
 local shared = require("./shared.luau")
@@ -15,6 +16,9 @@ local closeButton = true
 local FIRST_BLOCKS = 15
 local drawAll = false
 local plan = nil -- the published plan, kept because every state.get parses it again
+local form = nil -- the form that's open (shared.KEY_FORM)
+local formError = nil -- why it can't be saved
+local OWN_MINUTES = { min = 5, max = 180, step = 5, default = 45 }
 
 local function tr(key, subst)
   return noctalia.tr(key, subst)
@@ -34,6 +38,80 @@ local function send()
   end
 end
 
+-- ── forms ───────────────────────────────────────────────────────────────────
+
+local function setForm(new)
+  form = new
+  formError = nil
+  noctalia.state.set(shared.KEY_FORM, new)
+  render()
+end
+
+-- Keeps what was typed. It doesn't render, since the text boxes show it already.
+local function keep(field: string, value)
+  if form ~= nil then
+    form[field] = value
+    noctalia.state.set(shared.KEY_FORM, form)
+  end
+end
+
+local function openNew()
+  setForm({ kind = "new", rev = math.floor(noctalia.nowMs()), task = "", title = "", notes = "",
+    minutes = OWN_MINUTES.default, picked = false })
+end
+
+local function openEdit(block)
+  setForm({
+    kind = "edit",
+    rev = math.floor(noctalia.nowMs()),
+    uid = block.uid,
+    from = noctalia.formatTime("%H:%M", block.start_ms // 1000),
+    to = noctalia.formatTime("%H:%M", block.end_ms // 1000),
+  })
+end
+
+local function taskById(id: string)
+  for _, t in ipairs(type(plan) == "table" and plan.tasks or {}) do
+    if t.id == id then
+      return t
+    end
+  end
+  return nil
+end
+
+local function submitNew()
+  if form == nil or form.kind ~= "new" then
+    return
+  end
+  if noctalia.string.trim(form.title) == "" and taskById(form.task) == nil then
+    formError = tr("new.no_name")
+    render()
+    return
+  end
+  shared.newBlock(form.task, form.title, form.notes, form.minutes)
+  setForm(nil)
+end
+
+local function submitEdit()
+  if form == nil or form.kind ~= "edit" then
+    return
+  end
+  for _, block in ipairs(shared.upcomingBlocks(plan)) do
+    if block.uid == form.uid then
+      local startMs, endMs = shared.typedTimes(block, form.from, form.to, noctalia.nowMs())
+      if startMs == nil then
+        formError = tr(`edit.{endMs}`)
+        render()
+      else
+        shared.editBlock(block.uid, startMs, endMs)
+        setForm(nil)
+      end
+      return
+    end
+  end
+  setForm(nil) -- it's over, or the plan changed
+end
+
 -- ── pieces ──────────────────────────────────────────────────────────────────
 
 local function smallLabel(text: string, color: string?, key: string?)
@@ -44,8 +122,8 @@ local function sectionTitle(text: string)
   return ui.label({ text = text, fontSize = 12, fontWeight = "semibold", color = "on_surface_variant" })
 end
 
--- Starts a block before its time. It's off while another one is being started.
-local function startButton(block, started, text: string?)
+-- Starts a block before its time.
+local function startButton(block, text: string?)
   return ui.button({
     key = "start",
     text = text,
@@ -53,14 +131,33 @@ local function startButton(block, started, text: string?)
     variant = "ghost",
     controlSize = "sm",
     tooltip = tr("start.tip", { length = shared.duration(block.end_ms - block.start_ms) }),
-    enabled = type(started) ~= "table" or not started.sent,
     onClick = function()
       shared.startBlock(block.uid)
     end,
   })
 end
 
-local function blockRow(block, now: number, started)
+-- Opens the form to change when a block starts and ends, or closes it.
+local function editButton(block)
+  local open = form ~= nil and form.uid == block.uid
+  return ui.button({
+    key = "edit",
+    glyph = "pencil",
+    variant = "ghost",
+    controlSize = "sm",
+    selected = open,
+    tooltip = tr("edit.tip"),
+    onClick = function()
+      if open then
+        setForm(nil)
+      else
+        openEdit(block)
+      end
+    end,
+  })
+end
+
+local function blockRow(block, now: number)
   local current = block.start_ms <= now
   local tip = {}
   if type(block.notes) == "string" and block.notes ~= "" then
@@ -69,7 +166,14 @@ local function blockRow(block, now: number, started)
   if type(block.task_title) == "string" and block.task_title ~= "" then
     table.insert(tip, `For: {block.task_title}` .. (block.due ~= "" and ` (due {block.due})` or ""))
   end
-  local sub = block.due ~= "" and tr("panel.due", { due = block.due }) or ""
+  local about = {}
+  if block.custom then
+    table.insert(about, tr("new.own"))
+  end
+  if block.due ~= "" then
+    table.insert(about, tr("panel.due", { due = block.due }))
+  end
+  local sub = table.concat(about, " · ")
   local children = {
     ui.label({
       text = block.time,
@@ -83,9 +187,11 @@ local function blockRow(block, now: number, started)
       smallLabel(sub, nil, nil),
     }),
   }
+  local buttons = { editButton(block) }
   if not current then
-    table.insert(children, startButton(block, started))
+    table.insert(buttons, startButton(block))
   end
+  table.insert(children, ui.row({ key = "buttons", gap = 0, align = "center" }, buttons))
   return ui.row({
     key = block.uid,
     gap = 12,
@@ -228,7 +334,7 @@ end
 
 -- What to do right now: the block in progress with a bar that fills as it goes
 -- on, or else today's next block with a countdown to it.
-local function nowCard(upcoming, now: number, started)
+local function nowCard(upcoming, now: number)
   local block = upcoming[1]
   if block == nil then
     return nil
@@ -274,7 +380,7 @@ local function nowCard(upcoming, now: number, started)
         color = "on_surface_variant",
         flexGrow = 1,
       }),
-      startButton(block, started, tr("start.button")),
+      startButton(block, tr("start.button")),
     }))
   end
   return ui.column({
@@ -288,7 +394,153 @@ local function nowCard(upcoming, now: number, started)
   }, children)
 end
 
-local function daysList(upcoming, now: number, started)
+-- The buttons under a form, with what's wrong with it next to them.
+local function formButtons(text: string, glyph: string, submit: () -> ())
+  return ui.row({ key = "form-buttons", gap = 6, align = "center" }, {
+    ui.label({ key = "form-error", text = formError or "", fontSize = 11, color = "error", maxLines = 2, flexGrow = 1 }),
+    ui.button({
+      key = "form-cancel",
+      text = tr("form.cancel"),
+      variant = "ghost",
+      controlSize = "sm",
+      onClick = function()
+        setForm(nil)
+      end,
+    }),
+    ui.button({ key = "form-ok", text = text, glyph = glyph, variant = "primary", controlSize = "sm", onClick = submit }),
+  })
+end
+
+local function formCard(key: string, children)
+  return ui.column({ key = key, gap = 8, padding = 14, radius = 12, fill = "surface_variant/0.6",
+    border = "outline/0.6", borderWidth = 1 }, children)
+end
+
+-- A block of your own: which task it's for, its name, what to do in it and how long it lasts.
+local function newForm(now: number)
+  local tasks = type(plan) == "table" and plan.tasks or {}
+  local names, index = {}, #tasks
+  for i, t in ipairs(tasks) do
+    table.insert(names, t.due_label ~= "" and `{t.title} · {tr("panel.due", { due = t.due_label })}` or t.title)
+    if t.id == form.task then
+      index = i - 1
+    end
+  end
+  table.insert(names, tr("new.other"))
+  local task = taskById(form.task)
+  return formCard(`form-{form.rev}`, {
+    ui.label({ text = tr("new.title"), fontSize = 13, fontWeight = "semibold", color = "on_surface" }),
+    ui.select({
+      key = "form-task",
+      options = names,
+      selectedIndex = form.picked and index or nil,
+      placeholder = tr("new.pick"),
+      controlSize = "sm",
+      onChange = function(i)
+        local t = tasks[(tonumber(i) or 0) + 1]
+        form.picked = true
+        keep("task", t and t.id or "")
+        formError = nil
+        render()
+      end,
+    }),
+    ui.input({
+      key = `form-title-{form.rev}`,
+      value = form.title,
+      placeholder = task and task.title or tr("new.name"),
+      controlSize = "sm",
+      focus = true,
+      onChange = function(value)
+        keep("title", value)
+      end,
+      onSubmit = function(value)
+        keep("title", value)
+        submitNew()
+      end,
+    }),
+    ui.input({
+      key = `form-notes-{form.rev}`,
+      value = form.notes,
+      placeholder = tr("new.notes"),
+      multiline = true,
+      height = 60,
+      onChange = function(value)
+        keep("notes", value)
+      end,
+      onSubmit = function(value) -- Ctrl+Enter
+        keep("notes", value)
+        submitNew()
+      end,
+    }),
+    ui.row({ key = "form-length", gap = 10, align = "center" }, {
+      ui.slider({
+        key = "form-minutes",
+        min = OWN_MINUTES.min,
+        max = OWN_MINUTES.max,
+        step = OWN_MINUTES.step,
+        value = form.minutes,
+        flexGrow = 1,
+        onChange = function(value)
+          keep("minutes", math.floor((tonumber(value) or OWN_MINUTES.default) + 0.5))
+          render()
+        end,
+      }),
+      ui.label({
+        text = tr("new.length", {
+          length = shared.duration(form.minutes * 60000),
+          ["until"] = noctalia.formatTime("%H:%M", now // 1000 + form.minutes * 60),
+        }),
+        fontSize = 12,
+        color = "on_surface",
+        width = 140,
+      }),
+    }),
+    formButtons(tr("start.button"), "player-play", submitNew),
+  })
+end
+
+-- When a block starts and ends. Nothing once it's over or the plan doesn't have it anymore.
+local function editForm(upcoming)
+  local block = nil
+  for _, b in ipairs(upcoming) do
+    if b.uid == form.uid then
+      block = b
+    end
+  end
+  if block == nil then
+    return nil
+  end
+  local function timeInput(field: string, focus: boolean)
+    return ui.input({
+      key = `form-{field}-{form.rev}`,
+      value = form[field],
+      placeholder = "17:00",
+      controlSize = "sm",
+      width = 84,
+      focus = focus,
+      onChange = function(value)
+        keep(field, value)
+      end,
+      onSubmit = function(value)
+        keep(field, value)
+        submitEdit()
+      end,
+    })
+  end
+  return formCard(`form-{form.rev}`, {
+    ui.label({ text = tr("edit.title", { title = block.title }), fontSize = 13, fontWeight = "semibold",
+      color = "on_surface", maxLines = 2 }),
+    ui.row({ key = "form-times", gap = 8, align = "center" }, {
+      ui.label({ text = shared.dayLabel(block.date, block.day), fontSize = 12, color = "on_surface_variant", flexGrow = 1 }),
+      timeInput("from", false),
+      ui.label({ text = "–", fontSize = 12, color = "on_surface_variant" }),
+      timeInput("to", true),
+    }),
+    formButtons(tr("edit.save"), "check", submitEdit),
+  })
+end
+
+local function daysList(upcoming, now: number)
   local out = {}
   local currentDay = nil
   for i, block in ipairs(upcoming) do
@@ -306,7 +558,7 @@ local function daysList(upcoming, now: number, started)
         color = "on_surface",
       }))
     end
-    table.insert(out, blockRow(block, now, started))
+    table.insert(out, blockRow(block, now))
   end
   if #out == 0 then
     table.insert(out, smallLabel(type(plan) == "table" and tr("panel.nothing") or tr("panel.never"), nil, "empty"))
@@ -396,7 +648,6 @@ render = function()
   end
   plan = plan or noctalia.state.get(shared.KEY_PLAN)
   local upcoming = shared.upcomingBlocks(plan)
-  local started = noctalia.state.get(shared.KEY_STARTED)
   local status = noctalia.state.get(shared.KEY_STATUS) or {}
   local now = noctalia.nowMs()
   local running = status.running == true
@@ -406,6 +657,20 @@ render = function()
     ui.column({ flexGrow = 1, gap = 2 }, {
       ui.label({ text = tr("title"), fontSize = 16, fontWeight = "bold", color = "on_surface" }),
       updatedLabel(plan, sync),
+    }),
+    ui.button({
+      key = "new",
+      glyph = "plus",
+      variant = "ghost",
+      selected = form ~= nil and form.kind == "new",
+      tooltip = tr("new.tip"),
+      onClick = function()
+        if form ~= nil and form.kind == "new" then
+          setForm(nil)
+        else
+          openNew()
+        end
+      end,
     }),
     ui.button({
       key = "sync",
@@ -446,7 +711,7 @@ render = function()
   if card then
     table.insert(body, card)
   end
-  for _, node in ipairs(daysList(upcoming, now, started)) do
+  for _, node in ipairs(daysList(upcoming, now)) do
     table.insert(body, node)
   end
   local more = (drawAll or #upcoming <= FIRST_BLOCKS) and extras(plan) or {}
@@ -458,9 +723,15 @@ render = function()
   end
 
   local top = { ui.row({ align = "center", gap = 8 }, header) }
-  local now_ = nowCard(upcoming, now, started)
+  local now_ = nowCard(upcoming, now)
   if now_ then
     table.insert(top, now_)
+  end
+  if form ~= nil then
+    local open = if form.kind == "new" then newForm(now) else editForm(upcoming)
+    if open then
+      table.insert(top, open)
+    end
   end
   table.insert(top, ui.scroll({ key = "body", flexGrow = 1, gap = 8 }, body))
 
@@ -477,7 +748,7 @@ render = function()
     ui.input({
       key = `ask-{compose.rev}`,
       value = draft,
-      focus = true,
+      focus = form == nil,
       multiline = true,
       submitOnEnter = true,
       height = 84,
@@ -545,7 +816,7 @@ end)
 noctalia.state.watch(shared.KEY_COMPOSE, function()
   render()
 end)
-noctalia.state.watch(shared.KEY_STARTED, function()
+noctalia.state.watch(shared.KEY_CHANGES, function()
   render()
 end)
 noctalia.state.watch(shared.KEY_SYNC, function()
@@ -559,6 +830,8 @@ function onOpen(context)
   isOpen = true
   boxRev = nil
   drawAll = false
+  form = noctalia.state.get(shared.KEY_FORM)
+  formError = nil
   closeButton = noctalia.getSetting("shell.show_close_buttons") ~= false
   noctalia.state.set(shared.KEY_PANEL_OPEN, true)
   panel.setWantsSecondTicks(true)

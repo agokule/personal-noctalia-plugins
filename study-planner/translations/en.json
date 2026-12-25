@@ -141,8 +141,38 @@
     "started_body": "{title}, until {until}.",
     "stopped": "“{title}” stops here. What's left of it will be planned again.",
     "waiting": "{titles} will wait until it's over.",
-    "too_late_body": "The plan already has it at its new time. If you aren't doing it after all, tell the planner in the panel.",
+    "too_late_body": "The plan already has it. If that's not right, change its times or tell the planner in the panel.",
     "failed": "Couldn't start the block",
-    "busy": "Another block is still being started. Try again in a moment."
+    "stopped_own": "“{title}” stops here."
+  },
+  "form": {
+    "cancel": "Cancel"
+  },
+  "new": {
+    "tip": "Start a block of your own now",
+    "title": "Start your own block",
+    "pick": "What are you working on?",
+    "other": "Something else",
+    "name": "Name",
+    "notes": "What to do in it (optional)",
+    "length": "{length}, until {until}",
+    "own": "your own block",
+    "started": "Block started",
+    "no_name": "Pick a task or give it a name.",
+    "failed": "Couldn't start your block"
+  },
+  "edit": {
+    "tip": "Change when it starts and ends",
+    "title": "Change the times of “{title}”",
+    "save": "Save",
+    "changed": "Times changed",
+    "changed_body": "{title}, now {time}.",
+    "waiting": "{titles} will make way.",
+    "failed": "Couldn't change the block",
+    "gone": "It's over, or the plan doesn't have it anymore.",
+    "bad_time": "Type times like 17:45 or 5:45 pm.",
+    "backwards": "It has to end after it starts.",
+    "too_short": "A block has to be at least 5 minutes long.",
+    "over": "That time is over already."
   }
 }

@@ -33,11 +33,16 @@ M.KEY_TIMER_SMALL = "timer_small"
 -- The blocks marked done on the timer before they were over: { [uid] = true }.
 -- The service owns it.
 M.KEY_DONE = "done_blocks"
--- The block that was just started early, until the plan has it at its new time:
--- { block, start, sendAt, sent }, `block` being the block as moved. It shows at
--- once this way, while the script takes a few seconds, or longer when it has to
--- wait for a run. The service owns it.
-M.KEY_STARTED = "started"
+-- Blocks the student just started, made or changed the times of, until the plan has them
+-- that way, oldest first: { id, kind, block, now, sendAt, sent }. `kind` is "start" (one
+-- started before its time), "new" (one of their own) or "edit" (new times), `block` the
+-- block as it is now, and `now` when that was. They show at once this way, while the
+-- script takes a few seconds, or longer when it has to wait for a run. The service owns it.
+M.KEY_CHANGES = "changes"
+-- The form that's open in the panel, which lives here for the same reason as the draft:
+-- { kind = "new", rev, task, title, notes, minutes, picked }, `task` being "" for work that
+-- isn't in the plan and `picked` whether one was chosen yet, or { kind = "edit", rev, uid, from, to }. The panel owns it.
+M.KEY_FORM = "form"
 -- The connector of the screen the pointer is on while the timer is moved. There's
 -- a mover on each screen, and only that one shows the copy of the timer.
 M.KEY_MOVER_OUTPUT = "mover_output"
@@ -99,6 +104,17 @@ end
 -- Starts a block before its time, for its whole length.
 function M.startBlock(uid: string)
   command({ action = "start", uid = uid })
+end
+
+-- Starts a block of the student's own, for `minutes`. `task` is the ID of one of the plan's
+-- tasks, or "" for something else.
+function M.newBlock(task: string, title: string, notes: string, minutes: number)
+  command({ action = "new", task = task, title = title, notes = notes, minutes = minutes })
+end
+
+-- Changes when a block starts and ends.
+function M.editBlock(uid: string, startMs: number, endMs: number)
+  command({ action = "edit", uid = uid, startMs = startMs, endMs = endMs })
 end
 
 -- Picks the timer up from `output` (its screen's connector), to put it down
@@ -177,41 +193,98 @@ local function timeRange(startMs: number, endMs: number): string
   return `{noctalia.formatTime("%H:%M", startMs // 1000)}–{noctalia.formatTime("%H:%M", endMs // 1000)}`
 end
 
--- The block as it is once started at `startMs`: just as long, with new labels.
-function M.movedBlock(block, startMs: number)
-  local moved = table.clone(block)
-  moved.start_ms = startMs
-  moved.end_ms = startMs + block.end_ms - block.start_ms
-  moved.date = M.dayOf(startMs)
-  moved.day = noctalia.formatTime("%a %b ", startMs // 1000) .. tostring(tonumber(noctalia.formatTime("%d", startMs // 1000)))
-  moved.time = timeRange(moved.start_ms, moved.end_ms)
-  moved.class_day = ""
-  return moved
+-- The block at other times, with new labels.
+function M.placed(block, startMs: number, endMs: number)
+  local placed = table.clone(block)
+  placed.start_ms = startMs
+  placed.end_ms = endMs
+  placed.time = timeRange(startMs, endMs)
+  if placed.date ~= M.dayOf(startMs) then
+    placed.date = M.dayOf(startMs)
+    placed.day = noctalia.formatTime("%a %b ", startMs // 1000) .. tostring(tonumber(noctalia.formatTime("%d", startMs // 1000)))
+    placed.class_day = ""
+  end
+  return placed
 end
 
-local BREAK_MS = 10 * 60000 -- GAP_MINUTES in school/config.py
+M.SHORTEST_OWN_MS = 5 * 60000 -- OUTSIDE_MINUTES in school/config.py
+local BREAK_MS = 10 * 60000 -- GAP_MINUTES
 local SHORTEST_MS = 20 * 60000 -- and BLOCK_MINUTES[0]
 
--- The plan's blocks with one started early among them. One that was going on is
--- over. Later ones in its way start after it and a break, or are left out when
--- that leaves too little of them, as start_early in school/planner.py does it.
-local function withStarted(blocks: { any }, started): { any }
-  local out = { started }
-  local after = started.end_ms + BREAK_MS
+-- The blocks with one that was started, made or changed among them. One that was going on,
+-- or that starts before it, ends where it starts. Later ones in its way start after it and a
+-- break. Either is left out when that leaves too little of it, as make_way in
+-- school/planner.py does it.
+local function withMoved(blocks: { any }, moved, now: number): { any }
+  local out = { moved }
+  local after = moved.end_ms + BREAK_MS
   for _, block in ipairs(blocks) do
-    if type(block) ~= "table" or type(block.end_ms) ~= "number" or block.uid == started.uid then
+    if type(block) ~= "table" or type(block.end_ms) ~= "number" or block.uid == moved.uid then
       continue
     end
-    if block.end_ms <= started.start_ms or block.start_ms >= after then
+    if block.end_ms <= moved.start_ms or block.start_ms >= after then
       table.insert(out, block)
-    elseif block.start_ms > started.start_ms and block.end_ms - after >= SHORTEST_MS then
+      continue
+    end
+    local from, to = after, block.end_ms
+    if block.start_ms <= now or block.start_ms < moved.start_ms then
+      from, to = block.start_ms, moved.start_ms
+    end
+    if to - from >= (if block.start_ms <= now then M.SHORTEST_OWN_MS else SHORTEST_MS) then
       local rest = table.clone(block)
-      rest.start_ms = after
-      rest.time = timeRange(after, block.end_ms)
+      rest.start_ms = from
+      rest.end_ms = to
+      rest.time = timeRange(from, to)
       table.insert(out, rest)
     end
   end
   return out
+end
+
+-- Minutes from midnight of a time as someone would type it: "17:45", "1745", "17", "5:45 pm".
+-- nil when it isn't one.
+function M.parseTime(text: string): number?
+  local s = text:lower():gsub("[%s%.]", "")
+  local h, m, half = s:match("^(%d%d?):?(%d%d)([ap]?)m?$")
+  if h == nil then
+    h, half = s:match("^(%d%d?)([ap]?)m?$")
+    m = "0"
+  end
+  local hour, minute = tonumber(h), tonumber(m)
+  if hour == nil or minute == nil or minute > 59 then
+    return nil
+  end
+  if half ~= "" then
+    if hour < 1 or hour > 12 then
+      return nil
+    end
+    hour = hour % 12 + (half == "p" and 12 or 0)
+  end
+  return hour < 24 and hour * 60 + minute or nil
+end
+
+-- When a block starts and ends with these times typed in, on the day it's on. nil and why
+-- not (an "edit.*" translation) when they don't work.
+function M.typedTimes(block, from: string, to: string, now: number): (number?, any)
+  local first, last = M.parseTime(from), M.parseTime(to)
+  if first == nil or last == nil then
+    return nil, "bad_time"
+  end
+  if last <= first and first >= 20 * 60 and last < 4 * 60 then
+    last += 24 * 60 -- past midnight
+  end
+  local s = block.start_ms // 1000
+  local was = (tonumber(noctalia.formatTime("%H", s)) or 0) * 60 + (tonumber(noctalia.formatTime("%M", s)) or 0)
+  local startMs = block.start_ms + (first - was) * 60000
+  local endMs = startMs + (last - first) * 60000
+  if endMs <= startMs then
+    return nil, "backwards"
+  elseif endMs - startMs < M.SHORTEST_OWN_MS then
+    return nil, "too_short"
+  elseif endMs <= now and block.start_ms > now then
+    return nil, "over"
+  end
+  return startMs, endMs
 end
 
 -- Upcoming (and in-progress) blocks of a published plan, in order. A block
@@ -225,8 +298,11 @@ function M.upcomingBlocks(plan): { any }
   local now = noctalia.nowMs()
   local done = noctalia.state.get(M.KEY_DONE)
   done = type(done) == "table" and done or {}
-  local started = noctalia.state.get(M.KEY_STARTED)
-  local blocks = if type(started) == "table" then withStarted(plan.blocks, started.block) else plan.blocks
+  local changes = noctalia.state.get(M.KEY_CHANGES)
+  local blocks = plan.blocks
+  for _, change in ipairs(type(changes) == "table" and changes or {}) do
+    blocks = withMoved(blocks, change.block, change.now)
+  end
   for _, block in ipairs(blocks) do
     if type(block) == "table" and type(block.end_ms) == "number" and block.end_ms > now and not block.missed
       and block.status ~= "done" and not done[block.uid] then
