@@ -58,7 +58,8 @@ to the plugin store, so the store's submission rules (see "Publishing" below) ar
   `make_way` in `school/planner.py` (blocks in the way are cut short or dropped), so change them together. The form
   that's open is in the `form` state key, for the same reason as the draft. In the plan file, `started_on` marks blocks
   the student started, `custom` their own and `set_by_student` ones whose times they changed, which automatic plans leave
-  alone. The script does the rest: it doesn't replan until the block is
+  alone. Moving a block in the iPhone's Calendar does the same without the plugin: `sync_plan` in `school/planner.py`
+  reads it from the event after a sync, and the panel just gets the new plan file. The script does the rest: it doesn't replan until the block is
   over, and has `study-activity-check.service` judge it five minutes after. To test this, point `planPath`, `donePath`
   and the script at stand-ins: a real run tells the planner something false. The panel's cloud button sends `sync`: the
   service runs the script's `--sync`, which only syncs with iCloud (where changes made in the Claude app come from), and
