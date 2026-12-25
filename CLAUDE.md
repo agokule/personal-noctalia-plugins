@@ -56,7 +56,9 @@ to the plugin store, so the store's submission rules (see "Publishing" below) ar
   file without asking Claude. `withStarted` in `shared.luau` mirrors `start_early` in `school/planner.py` (blocks in the
   way are cut short or dropped), so change them together. The script does the rest: it doesn't replan until the block is
   over, and has `study-activity-check.service` judge it five minutes after. To test this, point `planPath`, `donePath`
-  and the script at stand-ins: a real run tells the planner something false.
+  and the script at stand-ins: a real run tells the planner something false. The panel's cloud button sends `sync`: the
+  service runs the script's `--sync`, which only syncs with iCloud (where changes made in the Claude app come from), and
+  puts how it went in the `sync` state key. That one is safe to run for real.
 - `day-view/` (`agokule/day-view`) — noctalia's calendars (`noctalia.calendarEvents()`) as an Apple Calendar-style
   day view, as a panel (`panel`, the whole day in a `ui.scroll`) and a desktop widget (`day`, a fixed window of hours
   starting an hour before now). No service: each entry reads the events itself. The pure parts are in `lib/`
